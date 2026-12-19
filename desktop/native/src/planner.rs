@@ -223,7 +223,7 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let mut r = item.rcItem;
             let dc = item.hDC;
             let active =
-                item.itemState.contains(ODS_SELECTED) || item.itemState.contains(ODS_FOCUS);
+                item.itemState.0 & (ODS_SELECTED.0 | ODS_FOCUS.0) != 0;
             let bg = if active {
                 0xb7377b
             } else if matches!(item.CtlID, 204 | 2) {
