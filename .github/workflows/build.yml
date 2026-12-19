@@ -57,6 +57,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: desktop/native -> target
+      - run: cargo test --manifest-path desktop/native/Cargo.toml
       - run: cargo build --release --manifest-path desktop/native/Cargo.toml
       - run: Get-FileHash desktop/native/target/release/phoenix-native.exe | Format-List
       - uses: actions/upload-artifact@v4

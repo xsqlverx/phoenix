@@ -1,9 +1,13 @@
 #![windows_subsystem = "windows"]
 #[path = "../../bench.rs"]
 mod bench;
+mod planner;
 mod render;
+mod store;
 use render::Renderer;
 use std::{cell::RefCell, time::Instant};
+use store::Study;
+use windows::Win32::System::Threading::CreateMutexW;
 use windows::{
     core::{w, Result},
     Win32::{
@@ -20,10 +24,17 @@ const TRAY: u32 = WM_APP + 1;
 const SELECT: u32 = WM_APP + 2;
 const QUIT: u32 = WM_APP + 3;
 const CLOCK: u32 = WM_APP + 4;
+const PLAN: u32 = WM_APP + 5;
 
 struct State {
     renderer: Option<Renderer>,
     start: Instant,
+    data: Study,
+    system_motion: bool,
+    last_input: f32,
+    last_draw: f32,
+    phase: f32,
+    settled: bool,
     changed: f32,
     from: f32,
     active: usize,
@@ -63,11 +74,23 @@ impl State {
                 r.right as u32,
                 r.bottom as u32,
                 GetDpiForWindow(hwnd) as f32,
+                &self.data,
             )?);
         }
         let t = self.start.elapsed().as_secs_f32();
+        let age = t - self.last_input;
+        // Ease to rest after eight seconds. Bound the first step on restore.
+        let rate = ((10. - age) * 0.5).clamp(0., 1.);
+        if self.motion {
+            self.phase += (t - self.last_draw).min(0.08) * rate;
+        }
+        self.last_draw = t;
+        if age >= 10. && !self.settled {
+            let _ = KillTimer(Some(hwnd), 1);
+            self.settled = true;
+        }
         self.renderer.as_ref().unwrap().draw(
-            if self.motion { t } else { 0. },
+            self.phase,
             self.active,
             self.lens(t),
             self.progress(t),
@@ -111,10 +134,24 @@ unsafe fn notify(hwnd: HWND, mode: NOTIFY_ICON_MESSAGE) -> bool {
     }
     Shell_NotifyIconW(mode, &data).as_bool()
 }
+unsafe fn wake(hwnd: HWND) {
+    state(|s| {
+        s.last_input = s.start.elapsed().as_secs_f32();
+        if s.settled && s.motion {
+            s.settled = false;
+            SetTimer(Some(hwnd), 1, 33, None);
+        }
+    });
+}
 unsafe fn schedule(hwnd: HWND) {
+    let _ = KillTimer(Some(hwnd), 3);
     let _ = KillTimer(Some(hwnd), 1);
     if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
         state(|s| {
+            s.settled = false;
+            s.last_input = s.start.elapsed().as_secs_f32();
+            let until_minute = 60000 - (chrono::Local::now().timestamp_millis() % 60000) as u32;
+            SetTimer(Some(hwnd), 3, until_minute + 15, None);
             if s.motion {
                 SetTimer(
                     Some(hwnd),
@@ -158,7 +195,12 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         CLOCK => schedule(hwnd),
         WM_TIMER => {
-            if wp.0 == 2 {
+            if wp.0 == 3 {
+                // Refresh date and time once per minute without restarting motion.
+                state(|s| s.renderer = None);
+                SetTimer(Some(hwnd), 3, 60000, None);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            } else if wp.0 == 2 {
                 let _ = KillTimer(Some(hwnd), 2);
                 schedule(hwnd);
             } else if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
@@ -176,10 +218,49 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
         }
         WM_ERASEBKGND => return LRESULT(1),
+        WM_MOUSEMOVE => {
+            let mut monitor = false;
+            state(|s| monitor = s.bench);
+            if !monitor {
+                wake(hwnd);
+            }
+        }
+        PLAN => {
+            let mut copy = None;
+            state(|s| {
+                if !s.bench {
+                    copy = Some(s.data.clone())
+                }
+            });
+            if let Some(data) = copy {
+                for id in 1..=3 {
+                    let _ = KillTimer(Some(hwnd), id);
+                }
+                let updated = planner::open(hwnd, data);
+                state(|s| {
+                    s.motion = updated.motion && s.system_motion;
+                    s.data = updated;
+                    s.renderer = None;
+                });
+                schedule(hwnd);
+            }
+        }
         WM_LBUTTONUP => {
+            wake(hwnd);
             let mut r = RECT::default();
             let _ = GetClientRect(hwnd, &mut r);
             let k = 96. / GetDpiForWindow(hwnd) as f32;
+            let px = lp.0 as i16 as f32 * k;
+            let py = (lp.0 >> 16) as i16 as f32 * k;
+            let w = r.right as f32 * k;
+            let h = r.bottom as f32 * k;
+            let right = w * 0.935;
+            if ((right - 203.0..=right - 115.).contains(&px) && (25.0..=59.).contains(&py))
+                || ((right - 308.0..=right).contains(&px)
+                    && (h * 0.54..=h * 0.54 + 130.).contains(&py))
+            {
+                let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
+            }
             let x = ((lp.0 as i16 as f32) - r.right as f32 / 2.) * k + 176.;
             let y = (r.bottom as f32 - ((lp.0 >> 16) as i16 as f32)) * k;
             if (0.0..352.).contains(&x) && (34.0..=92.).contains(&y) {
@@ -187,6 +268,10 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
         }
         WM_KEYDOWN => {
+            wake(hwnd);
+            if wp.0 == 80 || wp.0 == 13 {
+                let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
+            }
             state(|s| {
                 let tab = match wp.0 {
                     49..=52 => wp.0 - 49,
@@ -198,6 +283,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             });
         }
         SELECT if wp.0 < 4 => {
+            wake(hwnd);
             state(|s| {
                 let t = s.start.elapsed().as_secs_f32();
                 s.from = s.lens(t);
@@ -257,6 +343,33 @@ fn main() -> Result<()> {
             Some((&mut animations as *mut i32).cast()),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
+        let benchmarking = bench::enabled();
+        let mut singleton = None;
+        let data = if benchmarking {
+            Study::default()
+        } else {
+            let mutex = CreateMutexW(None, false, w!("Local\\PhoenixStudy.v1"))?;
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix")) {
+                    let _ = ShowWindow(other, SW_RESTORE);
+                    let _ = SetForegroundWindow(other);
+                }
+                return Ok(());
+            }
+            singleton = Some(mutex);
+            match Study::load() {
+                Ok(s) => s,
+                Err(e) => {
+                    MessageBoxW(
+                        None,
+                        &windows::core::HSTRING::from(e),
+                        w!("Phoenix"),
+                        MB_ICONERROR,
+                    );
+                    return Ok(());
+                }
+            }
+        };
         STATE.with(|s| {
             *s.borrow_mut() = Some(State {
                 renderer: None,
@@ -265,7 +378,13 @@ fn main() -> Result<()> {
                 from: 0.,
                 active: 0,
                 ready: false,
-                motion: animations != 0,
+                motion: animations != 0 && data.motion,
+                system_motion: animations != 0,
+                data,
+                last_input: 0.,
+                last_draw: 0.,
+                phase: 0.,
+                settled: false,
                 icon,
                 bench: bench::enabled(),
             })
@@ -317,6 +436,9 @@ fn main() -> Result<()> {
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
+        }
+        if let Some(handle) = singleton {
+            let _ = CloseHandle(handle);
         }
     }
     Ok(())

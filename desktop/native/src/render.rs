@@ -10,52 +10,111 @@ use windows::{
 };
 use windows_numerics::Vector2;
 
-const PAGES: [[&str; 9]; 4] = [
-    [
-        "Today",
-        "\u{E80F}",
-        "Good morning,",
-        "there.",
-        "25 minutes until your next class",
-        "UP NEXT",
-        "09:10",
-        "Discrete Mathematics",
-        "Module 1 · Propositional logic",
-    ],
-    [
-        "Calendar",
-        "\u{E787}",
-        "Your day,",
-        "Monday.",
-        "One of six periods complete",
-        "NEXT BREAK",
-        "20 MIN",
-        "Free time",
-        "Classes resume at 11:55",
-    ],
-    [
-        "Library",
-        "\u{E8F1}",
-        "Your",
-        "library.",
-        "Semester 2 · 8 subjects",
-        "RECENTLY OPENED",
-        "PDF",
-        "Physics for Information Science",
-        "Module 1 · Page 12",
-    ],
-    [
-        "Review",
-        "\u{E72C}",
-        "Ready for",
-        "a recap?",
-        "Five questions due today",
-        "QUICK RECALL",
-        "5 MIN",
-        "Programming in C",
-        "Operators and expressions",
-    ],
-];
+use crate::store::Study;
+use chrono::{Local, Timelike};
+fn pages(data: &Study) -> [[String; 9]; 4] {
+    let now = Local::now();
+    let date = now.date_naive().to_string();
+    let day = now.format("%A.").to_string();
+    let greeting = match now.hour() {
+        0..=11 => "Good morning,",
+        12..=16 => "Good afternoon,",
+        _ => "Good evening,",
+    };
+    let all = &data.agenda.entries;
+    let today: Vec<_> = all.iter().filter(|e| e.date == date).collect();
+    let pending: Vec<_> = all.iter().filter(|e| !e.done).collect();
+    let left = today.iter().filter(|e| !e.done).count();
+    let items = [
+        pending
+            .iter()
+            .copied()
+            .find(|e| e.date >= date)
+            .or_else(|| pending.first().copied()),
+        today
+            .iter()
+            .copied()
+            .find(|e| !e.done)
+            .or_else(|| today.first().copied()),
+        all.last(),
+        pending.first().copied(),
+    ];
+    let tabs = [
+        (
+            "Today",
+            "\u{E80F}",
+            greeting,
+            "there.",
+            format!("{left} tasks left today"),
+            "UP NEXT",
+        ),
+        (
+            "Calendar",
+            "\u{E787}",
+            "Your day,",
+            &day,
+            format!("{} of {} tasks complete", today.len() - left, today.len()),
+            "TODAY",
+        ),
+        (
+            "Library",
+            "\u{E8F1}",
+            "Your",
+            "library.",
+            format!("{} saved study tasks", all.len()),
+            "LAST SCHEDULED",
+        ),
+        (
+            "Review",
+            "\u{E72C}",
+            "Ready for",
+            "a recap?",
+            format!("{} tasks remaining", pending.len()),
+            "TO REVIEW",
+        ),
+    ];
+    std::array::from_fn(|i| {
+        let (name, icon, intro, title, summary, label) = &tabs[i];
+        let (time, topic, detail) = if let Some(e) = items[i] {
+            let topic = if e.title.chars().count() > 23 {
+                format!("{}…", e.title.chars().take(22).collect::<String>())
+            } else {
+                e.title.clone()
+            };
+            (
+                e.time.clone(),
+                topic,
+                format!(
+                    "{} · {}",
+                    e.date,
+                    if e.done { "Completed" } else { "Open planner" }
+                ),
+            )
+        } else {
+            (
+                String::new(),
+                if i == 1 {
+                    "Today is clear"
+                } else {
+                    "Plan a study session"
+                }
+                .into(),
+                "Open your planner  →".into(),
+            )
+        };
+        [
+            name.to_string(),
+            icon.to_string(),
+            intro.to_string(),
+            title.to_string(),
+            summary.clone(),
+            label.to_string(),
+            time,
+            topic,
+            detail,
+        ]
+    })
+}
 
 fn pt(x: f32, y: f32) -> Vector2 {
     Vector2 { X: x, Y: y }
@@ -104,7 +163,7 @@ pub struct Renderer {
     logo: ID2D1PathGeometry,
 }
 impl Renderer {
-    pub unsafe fn new(hwnd: HWND, width: u32, height: u32, dpi: f32) -> Result<Self> {
+    pub unsafe fn new(hwnd: HWND, width: u32, height: u32, dpi: f32, data: &Study) -> Result<Self> {
         let w = width as f32 * 96. / dpi;
         let h = height as f32 * 96. / dpi;
         let f: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
@@ -211,7 +270,11 @@ impl Renderer {
                 if style == 4 {
                     DWRITE_FONT_WEIGHT_SEMI_BOLD
                 } else {
-                    DWRITE_FONT_WEIGHT_NORMAL
+                    if style == 1 {
+                        DWRITE_FONT_WEIGHT_LIGHT
+                    } else {
+                        DWRITE_FONT_WEIGHT_NORMAL
+                    }
                 },
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
@@ -232,8 +295,13 @@ impl Renderer {
             Ok(())
         };
         add("P H O E N I X", 13., 4, false)?;
-        add("MON · 08:45", 14., 2, false)?;
-        for p in PAGES {
+        add(
+            &Local::now().format("%a · %H:%M").to_string().to_uppercase(),
+            14.,
+            2,
+            false,
+        )?;
+        for p in pages(data) {
             for (i, size, style) in [
                 (2, 45., 1),
                 (3, 45., 1),
@@ -243,12 +311,13 @@ impl Renderer {
                 (7, 18., 4),
                 (8, 14., 0),
             ] {
-                add(p[i], size, style, false)?;
+                add(&p[i], size, style, false)?;
             }
-            add(p[0], 12., 0, true)?;
-            add(p[1], 20., 3, true)?;
-            add(p[1], 22., 3, true)?;
+            add(&p[0], 12., 0, true)?;
+            add(&p[1], 20., 3, true)?;
+            add(&p[1], 22., 3, true)?;
         }
+        add("Plan  +", 14., 4, true)?;
         let logo = f.CreatePathGeometry()?;
         let sink = logo.Open()?;
         let x = w * 0.065;
@@ -375,6 +444,12 @@ impl Renderer {
         rt.FillGeometry(&self.logo, ink, None);
         label(0, x + 42., 42., 0xfaf8ff, 1.);
         label(1, w - x - 96., 42., 0xc0b9cb, 1.);
+        let plan = round(w - x - 203., 25., 88., 34., 17.);
+        ink.SetColor(&rgba(0xbb85ff, 0.14));
+        rt.FillRoundedRectangle(&plan, ink);
+        ink.SetColor(&rgba(0xddc6ff, 0.35));
+        rt.DrawRoundedRectangle(&plan, ink, 1., None);
+        label(42, w - x - 203., 42., 0xddc6ff, 1.);
         let n = 2 + 10 * active;
         let y = h * 0.24;
         let shift = 12. * (1. - u).powi(3);
