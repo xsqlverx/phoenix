@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Phoenix · Navigation study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#101112;color:#f4f6f0;font:16px "Segoe UI",system-ui,sans-serif}
+main{width:min(100vw,410px);height:min(100dvh,830px);position:relative;overflow:hidden;background:#090b0c;border-radius:39px;box-shadow:0 0 0 1px #ffffff18,0 24px 90px #0009;isolation:isolate}
+canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
+header,section{padding:0 7.6%}
+header{display:flex;align-items:center;justify-content:space-between;margin-top:8%;font-weight:600;letter-spacing:.15em;font-size:12px}
+header span{display:flex;align-items:center;gap:9px}
+header svg{width:25px;color:#d8f3c3}
+time,small{font:12px Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#b9beb7}
+h1{font-weight:350;font-size:clamp(36px,5.9dvh,52px);line-height:1.08;letter-spacing:-.055em;margin:clamp(23px,6dvh,54px) 0 18px}
+h1 span{color:#a4a9aa}
+p{font-size:15px;color:#c4c9c5;margin:0}
+article{position:absolute;inset:auto 6% 19%;border-radius:25px;border:1px solid #ffffff28;background:linear-gradient(120deg,#30363880,#1417178c);backdrop-filter:blur(19px);padding:21px 22px;box-shadow:inset 0 1px #ffffff12}
+article small{color:#d8eacb;display:flex;justify-content:space-between}
+h2{font-size:22px;letter-spacing:-.035em;font-weight:500;margin:13px 0 6px}
+nav{
+  position:absolute;bottom:max(30px,env(safe-area-inset-bottom));left:50%;
+  transform:translateX(-50%);width:min(76%,308px);display:flex;isolation:isolate;
+  padding:5px;border-radius:40px;touch-action:pan-y;
+  box-shadow:0 16px 28px #000a,0 3px 9px #0007;
+}
+nav::before,#lens::after{
+  content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(164deg,#ffffff20,transparent 34%,#ffffff04 70%,#e0fff319);
+  box-shadow:inset 0 1px 1px #ffffff95,inset 1px 0 1px #ffffff38,inset -1px -1px 1px #d9f4ee60,inset 0 -4px 7px #edf9ff0d;
+}
+nav canvas{border-radius:inherit;z-index:-2;filter:saturate(1.3) brightness(1.18)}
+#lens{
+  position:absolute;inset:5px auto 5px 5px;width:calc((100% - 10px)/4);border-radius:36px;
+  background:radial-gradient(ellipse at 50% 125%,#ddffd64a,transparent 60%),linear-gradient(150deg,#fff4,#ffffff10 58%,#fff2);
+  box-shadow:inset 3px 0 6px #fff2,inset 0 -2px 4px #daffde80,0 3px 10px #0005;
+  backdrop-filter:blur(3px) saturate(1.4);z-index:-1;pointer-events:none;
+}
+button:active svg{scale:.85}
+@media(max-width:350px){nav{width:86%}}
+@media(max-height:590px){nav{bottom:12px}}
+button{appearance:none;border:none;background:none;cursor:pointer;color:#c5cccb;flex:1;min-width:0;height:54px;border-radius:34px;display:grid;place-content:center;justify-items:center;gap:4px;font-weight:500;font-family:inherit;font-size:11px;user-select:none;-webkit-tap-highlight-color:transparent}
+button[aria-pressed=true]{color:white;text-shadow:0 0 9px #efffea66}
+button:focus-visible{outline:2px solid #dbffd0}
+button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;transition:transform .28s}
+button[aria-pressed=true] svg{transform:translateY(-1px) scale(1.07)}
+@media(max-width:450px){main{width:100%;height:100dvh;border-radius:0}}
+@media(max-height:590px){article{bottom:22%;padding:13px 18px}h1{font-size:32px;margin-top:20px}header{margin-top:5%}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<main>
+<canvas aria-hidden="true"></canvas>
+<header><span><svg viewBox="0 0 32 32" fill="currentColor"><path d="M1 4l12 8 3 8 3-8 12-8-5 10-10 14L6 14zM16 3l3 5-3 7-3-7z"/></svg>PHOENIX</span><time>MON · 08:45</time></header>
+<section aria-live="polite">
+<h1></h1><p></p>
+<article><small></small><h2></h2><p></p></article>
+</section>
+<nav aria-label="Main"><canvas aria-hidden="true"></canvas><div id="lens"></div></nav>
+</main>
+<script>
+const pages = [
+  ['Today','M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2Z','Good morning,','there.','25 minutes until your next class','Up next','09:10','Discrete Mathematics','Module 1 · Propositional logic'],
+  ['Calendar','M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M8 15h2m4 0h2','Your day,','Monday.','One of six periods complete','Next break','11:35','20 minutes free','Classes resume at 11:55'],
+  ['Library','M4 4v16M8 4v16m4-16v16m3-15 4-1 3 15-4 1z','Your','library.','Semester 2 · 8 subjects','Recently opened','PDF','Physics for Information Science','Module 1 · Page 12'],
+  ['Review','M4 11a8 8 0 1 1 2 6M4 5v6h6m-1 1 2 2 4-4','Ready for','a recap?','Five questions due today','Quick recall','5 min','Programming in C','Operators and expressions']
+];
+const nav=document.querySelector('nav');
+const lens=document.querySelector('#lens');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let active=-1;
+function select(index){
+  if(index===active) return;
+  const previous=active;
+  active=index;
+  const move=(index-previous)*lens.offsetWidth;
+  const current=lens.getBoundingClientRect().left;
+  lens.getAnimations().forEach(animation=>animation.cancel());
+  const [, ,intro,title,summary,label,duration,topic,detail]=pages[index];
+  lens.style.transform='translateX('+index*100+'%)';
+  nav.querySelectorAll('button').forEach((button,i)=>button.setAttribute('aria-pressed',i===index));
+  const section=document.querySelector('section');
+  section.querySelector('h1').innerHTML='<span>'+intro+'</span><br>'+title;
+  section.querySelector('p').textContent=summary;
+  section.querySelector('small').innerHTML=label+'<span>'+duration+'</span>';
+  section.querySelector('h2').textContent=topic;
+  section.querySelector('article p').textContent=detail;
+  if(reduced.matches || previous<0) return;
+  const offset=current-lens.getBoundingClientRect().left;
+  const destination='translateX('+index*100+'%)';
+  lens.animate([
+    {transform:destination+' translateX('+offset+'px)'},
+    {transform:destination+' translateX('+offset*.52+'px) scale(1.25,.86)',offset:.32},
+    {transform:destination+' translateX('+Math.sign(move)*3+'px) scale(.94,1.06)',offset:.72},
+    {transform:destination}
+  ],{duration:420,easing:'cubic-bezier(.2,.72,.24,1)'});
+  nav.querySelector('[aria-pressed=true] svg').animate([
+    {scale:1},{scale:.82},{scale:1.16},{scale:1}
+  ],{duration:350});
+  for(const element of section.children){
+    element.getAnimations().forEach(animation=>animation.cancel());
+    element.animate([{opacity:.35,translate:Math.sign(move)*12+'px 0'},{opacity:1,translate:'0 0'}],
+      {duration:260,easing:'ease-out'});
+  }
+}
+pages.forEach(([name,path],index)=>{
+  const button=document.createElement('button');
+  button.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path+'"/></svg>'+name;
+  button.onclick=()=>select(index);
+  nav.append(button);
+});
+select(0);
+const canvas=document.querySelector('canvas');
+const ctx=canvas.getContext('2d',{willReadFrequently:true});
+const glass=nav.querySelector('canvas');
+const surface=glass.getContext('2d');
+let samples,frame,background;
+let last=-Infinity;
+function resize(){
+  const w=canvas.clientWidth,h=canvas.clientHeight;
+  canvas.width=w*2;
+  canvas.height=h*2;
+  ctx.scale(2,2);
+  background=document.createElement('canvas');
+  background.width=canvas.width;
+  background.height=canvas.height;
+  const base=background.getContext('2d');
+  base.scale(2,2);
+  base.fillStyle='#090b0c';
+  base.fillRect(0,0,w,h);
+  for(const [x,y,r,color] of [[.76,.48,.68,'#657958'],[.16,.61,.5,'#263f38'],[.7,.95,.44,'#394c45']]){
+    const glow=base.createRadialGradient(x*w,y*h,0,x*w,y*h,w*r);
+    glow.addColorStop(0,color);
+    glow.addColorStop(1,'transparent');
+    base.fillStyle=glow;
+    base.fillRect(0,0,w,h);
+  }
+
+  // Cache the sampling coordinates for a convex capsule with a curved rim.
+  const width=glass.width=nav.clientWidth;
+  const height=glass.height=nav.clientHeight;
+  samples=new Uint32Array(width*height);
+  frame=surface.createImageData(width,height);
+  const radius=height/2;
+  for(let y=0;y<height;y++){
+    for(let x=0;x<width;x++){
+      const dx=x-Math.min(width-radius,Math.max(radius,x));
+      const dy=y-radius;
+      const distance=Math.min(1,Math.hypot(dx,dy)/radius);
+      const bend=.1+.67*distance**5;
+      const u=Math.round((x-dx*bend)*2);
+      const v=Math.round((y-dy*bend)*2);
+      samples[y*width+x]=v*width*2+u;
+    }
+  }
+  draw(0);
+}
+function refract(){
+  const box=nav.getBoundingClientRect();
+  const origin=canvas.getBoundingClientRect();
+  const source=ctx.getImageData(Math.round((box.left-origin.left)*2),
+    Math.round((box.top-origin.top)*2),glass.width*2,glass.height*2);
+  const pixels=new Uint32Array(source.data.buffer);
+  const output=new Uint32Array(frame.data.buffer);
+  for(let i=0;i<samples.length;i++) output[i]=pixels[samples[i]];
+  surface.putImageData(frame,0,0);
+}
+function draw(seconds){
+  const w=canvas.width/2,h=canvas.height/2;
+  ctx.drawImage(background,0,0,w,h);
+  const drift=Math.sin(seconds*.65);
+  const swell=Math.sin(seconds*.93);
+  for(let i=0;i<115;i++){
+    const t=i/115;
+    ctx.beginPath();
+    ctx.moveTo(-5,h*(.56+t*.18+.023*drift));
+    ctx.bezierCurveTo(w*(.35+.07*swell),h*(.58-t*.23+.077*swell),
+      w*(.68-.06*drift),h*(.3+t*.48-.081*drift),w+6,h*(.39+t*.1+.035*swell));
+    ctx.strokeStyle='rgba(218,245,190,'+(.04+.44*Math.pow(1-t,8))+')';
+    ctx.lineWidth=.72;
+    ctx.stroke();
+  }
+  // A faint continuation of the wave passes under the dock.
+  for(let i=0;i<26;i++){
+    ctx.beginPath();
+    ctx.moveTo(0,h-23-i*.8);
+    ctx.bezierCurveTo(w*.45,h-130+drift*45,w*.54,h-20+swell*45,w,h-99+i);
+    ctx.strokeStyle='rgba(189,224,191,'+(.12*(1-i/26))+')';
+    ctx.stroke();
+  }
+  refract();
+}
+let animation;
+function tick(now){
+  if(now-last>=1000/30-1){
+    draw(now/1000);
+    last=now;
+  }
+  animation=requestAnimationFrame(tick);
+}
+function syncMotion(){
+  cancelAnimationFrame(animation);
+  if(reduced.matches) draw(0);
+  else if(!document.hidden) animation=requestAnimationFrame(tick);
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
+reduced.addEventListener('change',syncMotion);
+document.addEventListener('visibilitychange',syncMotion);
+syncMotion();
+</script>
+</html>
