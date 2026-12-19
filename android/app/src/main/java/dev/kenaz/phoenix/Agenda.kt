@@ -1,0 +1,76 @@
+package dev.kenaz.phoenix
+
+import java.security.SecureRandom
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.UUID
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal const val LIMIT = 2_000_000
+internal val tokenPattern = Regex("[0-9a-f]{32}")
+private fun token() = UUID.randomUUID().toString().replace("-", "")
+internal val hm: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", java.util.Locale.ROOT)
+
+internal data class Entry(
+    val title: String, val date: String, val time: String,
+    val id: String = token(), val done: Boolean = false, val rev: Long = 1,
+    val stamp: String = token()
+) {
+    init {
+        require(title.isNotBlank() && title.length <= 80 && title.none { it.isISOControl() })
+        require(LocalDate.parse(date).let { it.year in 2000..2099 && it.toString() == date })
+        require(LocalTime.parse(time).format(hm) == time)
+        require(tokenPattern.matches(id) && tokenPattern.matches(stamp) && rev in 1..1_000_000_000L)
+    }
+    fun toggle() = copy(done = !done, rev = rev + 1, stamp = token())
+    fun json(): JSONObject = JSONObject().put("title", title).put("date", date).put("time", time)
+        .put("id", id).put("done", done).put("rev", rev).put("stamp", stamp)
+}
+
+internal data class Agenda(val entries: List<Entry> = emptyList()) {
+    fun merge(other: Agenda): Agenda {
+        val rows = entries.associateBy { it.id }.toMutableMap()
+        for (e in other.entries) {
+            val old = rows[e.id]
+            if (old == null || e.rev > old.rev || (old.rev == e.rev && e.stamp > old.stamp)) rows[e.id] = e
+        }
+        require(rows.size <= 2000)
+        return Agenda(rows.values.sortedWith(compareBy({ it.date }, { it.time }, { it.id })))
+    }
+    fun json(): JSONObject = JSONObject().put("entries", JSONArray().also { a -> entries.forEach { a.put(it.json()) } })
+    fun seal(key: String): ByteArray {
+        val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
+        val bytes = nonce + cipher(Cipher.ENCRYPT_MODE, key, nonce).doFinal(json().toString().toByteArray())
+        require(bytes.size <= LIMIT)
+        return bytes
+    }
+    companion object {
+        fun parse(data: JSONObject): Agenda {
+            val a = data.getJSONArray("entries")
+            require(a.length() <= 2000)
+            return Agenda().merge(Agenda(List(a.length()) { i ->
+                val e = a.getJSONObject(i)
+                Entry(e.getString("title"), e.getString("date"), e.getString("time"),
+                    e.getString("id"), e.getBoolean("done"), e.getLong("rev"), e.getString("stamp"))
+            }))
+        }
+        private fun cipher(mode: Int, key: String, nonce: ByteArray): Cipher {
+            require(tokenPattern.matches(key))
+            val raw = key.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+            return Cipher.getInstance("AES/GCM/NoPadding").apply {
+                init(mode, SecretKeySpec(raw, "AES"), GCMParameterSpec(128, nonce))
+                updateAAD("PhoenixStudy/1".toByteArray())
+            }
+        }
+        fun open(data: ByteArray, key: String): Agenda {
+            require(data.size in 28..LIMIT)
+            val plain = cipher(Cipher.DECRYPT_MODE, key, data.copyOf(12)).doFinal(data, 12, data.size - 12)
+            return parse(JSONObject(plain.decodeToString()))
+        }
+    }
+}

@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
-                CompositionLocalProvider(LocalContentColor provides Color.White) { Phoenix() }
+                CompositionLocalProvider(LocalContentColor provides Color.White) { StudyApp() }
             }
         }
     }
@@ -70,7 +70,23 @@ private val capsule = RoundedCornerShape(50)
 private val rim = Brush.linearGradient(listOf(Color(0x98ffffff), Color(0x18ffffff), Color(0x60e5d2ff)))
 
 @Composable
-private fun Phoenix() {
+internal fun Phoenix(data: Study, now: java.time.LocalDateTime, plan: () -> Unit) {
+    val date = now.toLocalDate().toString()
+    val today = data.agenda.entries.filter { it.date == date }
+    val pending = data.agenda.entries.filterNot { it.done }
+    val next = pending.firstOrNull { it.date >= date } ?: pending.firstOrNull()
+    val greeting = when (now.hour) {
+        in 0..11 -> "Good morning,"
+        in 12..16 -> "Good afternoon,"
+        else -> "Good evening,"
+    }
+    val day = now.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+    val live = listOf(
+        pages[0].copy(intro = greeting, summary = "${today.count { !it.done }} tasks left today"),
+        pages[1].copy(title = day + ".", summary = "${today.count { it.done }} of ${today.size} tasks complete"),
+        pages[2].copy(summary = "Local study plan"),
+        pages[3].copy(summary = "${pending.size} tasks remaining")
+    )
     var active by rememberSaveable { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
         val screenWidth = maxWidth
@@ -78,7 +94,7 @@ private fun Phoenix() {
         val short = screenHeight < 590.dp
         val bottom = if (short) 12.dp else 30.dp
         val width = minOf(308.dp, screenWidth * if (screenWidth < 350.dp) .86f else .76f)
-        Waves(width, bottom)
+        Waves(width, bottom, data.motion)
         Column(Modifier.fillMaxSize().padding(bottom = bottom + 76.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = screenWidth * .076f)
                 .padding(top = if (short) 10.dp else screenWidth.coerceAtMost(410.dp) * .08f),
@@ -87,7 +103,8 @@ private fun Phoenix() {
                     Color(0xffc198ff), true)
                 Text("PHOENIX", Modifier.padding(start = 9.dp).weight(1f), fontSize = 12.sp,
                     letterSpacing = 1.8.sp, fontWeight = FontWeight.SemiBold)
-                Caption("Mon · 08:45", Color(0xffc0b9cb))
+                TextButton(onClick = plan) { Text("Plan", color = Color(0xffddc6ff)) }
+                Caption(day.take(3) + " · " + now.format(hm), Color(0xffc0b9cb))
             }
             val heading = (screenHeight.value * .059f).coerceIn(32f, 52f)
             val space = if (short) 16.dp else screenHeight * .06f
@@ -97,7 +114,18 @@ private fun Phoenix() {
                     if (targetState > initialState) it / 32 else -it / 32
                 }) togetherWith fadeOut(tween(100))
             }, label = "Page") { index ->
-                val page = pages[index]
+                val item = when (index) {
+                    1 -> today.firstOrNull { !it.done } ?: today.firstOrNull()
+                    2 -> data.agenda.entries.lastOrNull()
+                    3 -> pending.firstOrNull()
+                    else -> next
+                }
+                val page = live[index].copy(
+                    label = listOf("Up next", "Today", "Last scheduled", "To review")[index],
+                    value = item?.time ?: "",
+                    topic = item?.title ?: if (index == 1) "Today is clear" else "Plan a study session",
+                    detail = item?.let { it.date + if (it.done) " · Completed" else " · Open planner" }
+                        ?: "Tap to open your planner")
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val available = maxHeight
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -115,14 +143,14 @@ private fun Phoenix() {
                         }
                         Spacer(Modifier.height(24.dp))
                         Spacer(Modifier.weight(1f))
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp))
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(25.dp)).clickable(onClick = plan)
                             .background(Brush.linearGradient(listOf(Color(0xa6362c45), Color(0xcf110d19))))
                             .border(1.dp, Color(0x28ffffff), RoundedCornerShape(25.dp)).padding(21.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Caption(page.label)
                                 Caption(page.value)
                             }
-                            Text(page.topic, Modifier.padding(top = 12.dp), fontSize = 22.sp,
+                            Text(page.topic, Modifier.padding(top = 12.dp), maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, fontSize = 22.sp,
                                 lineHeight = 25.sp, letterSpacing = (-.035).em, fontWeight = FontWeight.Medium)
                             Text(page.detail, Modifier.padding(top = 6.dp), fontSize = 15.sp, color = muted)
                         }

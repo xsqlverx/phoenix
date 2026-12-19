@@ -17,10 +17,10 @@ import kotlin.math.*
 private const val STEPS = 48
 
 @Composable
-internal fun Waves(width: Dp, bottom: Dp) {
+internal fun Waves(width: Dp, bottom: Dp, animate: Boolean) {
     val seconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        if (ValueAnimator.areAnimatorsEnabled()) {
+    LaunchedEffect(animate) {
+        if (animate && ValueAnimator.areAnimatorsEnabled()) {
             val start = withFrameNanos { it }
             var previous = -1L
             while (true) {

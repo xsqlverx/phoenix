@@ -25,7 +25,12 @@ jobs:
           packages: 'platform-tools'
       - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash gradlew :app:assembleRelease --console=plain
+      - name: Build disposable interop helper and test offline merge
+        run: |
+          cargo test --manifest-path desktop/study/Cargo.toml
+          cargo build --example interop --manifest-path desktop/study/Cargo.toml
+          echo "PHOENIX_INTEROP=$GITHUB_WORKSPACE/desktop/study/target/debug/examples/interop" >> "$GITHUB_ENV"
+      - run: bash gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
         working-directory: android
       - name: Verify signed launcher APK
         run: |
@@ -33,7 +38,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='dev.kenaz.phoenix.preview'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.kenaz.phoenix.study'" "$RUNNER_TEMP/badging.txt"
           grep -F "launchable-activity: name='dev.kenaz.phoenix.MainActivity'" "$RUNNER_TEMP/badging.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           sha256sum "$apk"
