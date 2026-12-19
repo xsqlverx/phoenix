@@ -6,10 +6,12 @@ use windows::{
     core::{w, HSTRING, PCWSTR, PWSTR},
     Win32::{
         Foundation::*,
+        Graphics::{Dwm::*, Gdi::*},
         System::LibraryLoader::GetModuleHandleW,
         UI::{
             Controls::{
                 CheckDlgButton, Dialogs::*, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED,
+                DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED,
             },
             WindowsAndMessaging::*,
         },
@@ -94,7 +96,7 @@ impl Planner {
             h,
             220,
             &format!(
-                "{}    /    {} tasks",
+                "{}    /    Tasks: {}",
                 self.date
                     .map(|d| d.format("%A, %d %B %Y").to_string())
                     .unwrap_or_else(|| "All dates".to_string()),
@@ -201,9 +203,59 @@ impl Planner {
         Ok(())
     }
 }
-unsafe extern "system" fn callback(h: HWND, msg: u32, wp: WPARAM, _: LPARAM) -> isize {
+unsafe extern "system" fn callback(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> isize {
     match msg {
+        WM_CTLCOLORDLG | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC
+        | WM_CTLCOLORBTN => {
+            let dc = HDC(wp.0 as _);
+            let bg = if matches!(msg, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX) {
+                0x271c22
+            } else {
+                0x140f11
+            };
+            SetBkColor(dc, COLORREF(bg));
+            SetTextColor(dc, COLORREF(0xffeff9));
+            SetDCBrushColor(dc, COLORREF(bg));
+            GetStockObject(DC_BRUSH).0 as isize
+        }
+        WM_DRAWITEM if lp.0 != 0 => {
+            let item = &*(lp.0 as *const DRAWITEMSTRUCT);
+            let mut r = item.rcItem;
+            let dc = item.hDC;
+            let active =
+                item.itemState.contains(ODS_SELECTED) || item.itemState.contains(ODS_FOCUS);
+            let bg = if active {
+                0xb7377b
+            } else if matches!(item.CtlID, 204 | 2) {
+                0xe2176f
+            } else {
+                0x493045
+            };
+            let old = SelectObject(dc, GetStockObject(DC_BRUSH));
+            let pen = SelectObject(dc, GetStockObject(NULL_PEN));
+            SetDCBrushColor(dc, COLORREF(bg));
+            let _ = RoundRect(dc, r.left, r.top, r.right, r.bottom, 18, 18);
+            SelectObject(dc, old);
+            SelectObject(dc, pen);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, COLORREF(0xffffff));
+            let mut label = [0u16; 128];
+            let count = GetWindowTextW(item.hwndItem, &mut label) as usize;
+            DrawTextW(
+                dc,
+                &mut label[..count],
+                &mut r,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            1
+        }
         WM_INITDIALOG => {
+            let _ = DwmSetWindowAttribute(
+                h,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                (&1i32 as *const i32).cast(),
+                4,
+            );
             let now = Local::now();
             set(h, 202, &now.format("%Y-%m-%d").to_string());
             set(h, 203, &now.format("%H:%M").to_string());

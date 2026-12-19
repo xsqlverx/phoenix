@@ -1,10 +1,12 @@
 use windows::{
-    core::{w, Result},
+    core::{w, Interface, Result},
     Win32::{
-        Foundation::HWND,
+        Foundation::{HWND, RECT},
         Graphics::{
             Direct2D::{Common::*, *},
             DirectWrite::*,
+            Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
+            Gdi::HDC,
         },
     },
 };
@@ -152,7 +154,7 @@ fn curve(x: f32, y: f32, x2: f32, y2: f32, x3: f32, y3: f32) -> D2D1_BEZIER_SEGM
 }
 pub struct Renderer {
     f: ID2D1Factory,
-    rt: ID2D1HwndRenderTarget,
+    rt: ID2D1RenderTarget,
     ink: ID2D1SolidColorBrush,
     glows: Vec<ID2D1RadialGradientBrush>,
     glass: ID2D1LinearGradientBrush,
@@ -163,22 +165,53 @@ pub struct Renderer {
     logo: ID2D1PathGeometry,
 }
 impl Renderer {
-    pub unsafe fn new(hwnd: HWND, width: u32, height: u32, dpi: f32, data: &Study) -> Result<Self> {
+    pub unsafe fn new(
+        hwnd: HWND,
+        width: u32,
+        height: u32,
+        dpi: f32,
+        data: &Study,
+        capture: Option<HDC>,
+    ) -> Result<Self> {
         let w = width as f32 * 96. / dpi;
         let h = height as f32 * 96. / dpi;
         let f: ID2D1Factory = D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?;
-        let rt = f.CreateHwndRenderTarget(
-            &D2D1_RENDER_TARGET_PROPERTIES {
+        let rt: ID2D1RenderTarget = if let Some(dc) = capture {
+            let target = f.CreateDCRenderTarget(&D2D1_RENDER_TARGET_PROPERTIES {
+                r#type: D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+                pixelFormat: D2D1_PIXEL_FORMAT {
+                    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                    alphaMode: D2D1_ALPHA_MODE_IGNORE,
+                },
                 dpiX: dpi,
                 dpiY: dpi,
                 ..Default::default()
-            },
-            &D2D1_HWND_RENDER_TARGET_PROPERTIES {
-                hwnd,
-                pixelSize: D2D_SIZE_U { width, height },
-                ..Default::default()
-            },
-        )?;
+            })?;
+            target.BindDC(
+                dc,
+                &RECT {
+                    left: 0,
+                    top: 0,
+                    right: width as i32,
+                    bottom: height as i32,
+                },
+            )?;
+            target.cast()?
+        } else {
+            f.CreateHwndRenderTarget(
+                &D2D1_RENDER_TARGET_PROPERTIES {
+                    dpiX: dpi,
+                    dpiY: dpi,
+                    ..Default::default()
+                },
+                &D2D1_HWND_RENDER_TARGET_PROPERTIES {
+                    hwnd,
+                    pixelSize: D2D_SIZE_U { width, height },
+                    ..Default::default()
+                },
+            )?
+            .cast()?
+        };
         let ink = rt.CreateSolidColorBrush(&rgba(0xffffff, 1.), None)?;
         let mut glows = Vec::new();
         for (x, y, r, rgb) in [

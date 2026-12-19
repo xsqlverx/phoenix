@@ -11,21 +11,21 @@ BEGIN
     EDITTEXT 201, 14, 24, 164, 17, ES_AUTOHSCROLL
     EDITTEXT 202, 184, 24, 93, 17
     EDITTEXT 203, 284, 24, 46, 17
-    DEFPUSHBUTTON "Add", 204, 336, 23, 58, 19
+    CONTROL "Add", 204, "Button", BS_OWNERDRAW | WS_TABSTOP, 336, 23, 58, 19
     LTEXT "Agenda", 220, 14, 52, 376, 12
     LISTBOX 205, 14, 66, 380, 100, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
-    PUSHBUTTON "Previous", 206, 14, 172, 54, 19
-    PUSHBUTTON "Today", 207, 72, 172, 48, 19
-    PUSHBUTTON "Next", 208, 124, 172, 50, 19
-    PUSHBUTTON "All dates", 209, 178, 172, 58, 19
-    PUSHBUTTON "Complete / reopen", 210, 262, 172, 132, 19
-    GROUPBOX "Offline sync   /   manual file transfer", -1, 14, 202, 380, 90
+    CONTROL "Previous", 206, "Button", BS_OWNERDRAW | WS_TABSTOP, 14, 172, 54, 19
+    CONTROL "Today", 207, "Button", BS_OWNERDRAW | WS_TABSTOP, 72, 172, 48, 19
+    CONTROL "Next", 208, "Button", BS_OWNERDRAW | WS_TABSTOP, 124, 172, 50, 19
+    CONTROL "All dates", 209, "Button", BS_OWNERDRAW | WS_TABSTOP, 178, 172, 58, 19
+    CONTROL "Complete / reopen", 210, "Button", BS_OWNERDRAW | WS_TABSTOP, 262, 172, 132, 19
+    LTEXT "OFFLINE SYNC    /    Manual file transfer", -1, 14, 202, 380, 14
     LTEXT "Show the code privately. Export a .phx file, transfer it to Phoenix Study on Android and import with that code. Import the phone's export here to merge changes.", -1, 24, 218, 358, 26
-    PUSHBUTTON "Pair", 211, 24, 246, 68, 19
-    PUSHBUTTON "Export file", 212, 98, 246, 80, 19
-    PUSHBUTTON "Import file", 213, 184, 246, 80, 19
-    PUSHBUTTON "Change code", 214, 282, 246, 98, 19
+    CONTROL "Pair", 211, "Button", BS_OWNERDRAW | WS_TABSTOP, 24, 246, 68, 19
+    CONTROL "Export file", 212, "Button", BS_OWNERDRAW | WS_TABSTOP, 98, 246, 80, 19
+    CONTROL "Import file", 213, "Button", BS_OWNERDRAW | WS_TABSTOP, 184, 246, 80, 19
+    CONTROL "Change code", 214, "Button", BS_OWNERDRAW | WS_TABSTOP, 282, 246, 98, 19
     LTEXT "", 221, 24, 270, 358, 16
     AUTOCHECKBOX "Animate waves when active", 215, 14, 305, 218, 19
-    PUSHBUTTON "Done", IDCANCEL, 314, 304, 80, 20
+    CONTROL "Done", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 314, 304, 80, 20
 END

@@ -75,6 +75,7 @@ impl State {
                 r.bottom as u32,
                 GetDpiForWindow(hwnd) as f32,
                 &self.data,
+                None,
             )?);
         }
         let t = self.start.elapsed().as_secs_f32();
@@ -207,6 +208,26 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }
+        WM_PRINTCLIENT if wp.0 != 0 => {
+            // WM_PRINTCLIENT can be requested even without DWM presentation.
+            // Replay the same scene into the caller's DC, leaving the live target intact.
+            let mut r = RECT::default();
+            if GetClientRect(hwnd, &mut r).is_ok() && r.right > 0 && r.bottom > 0 {
+                state(|s| {
+                    if let Ok(scene) = Renderer::new(
+                        hwnd,
+                        r.right as u32,
+                        r.bottom as u32,
+                        GetDpiForWindow(hwnd) as f32,
+                        &s.data,
+                        Some(windows::Win32::Graphics::Gdi::HDC(wp.0 as _)),
+                    ) {
+                        let t = s.start.elapsed().as_secs_f32();
+                        let _ = scene.draw(s.phase, s.active, s.lens(t), s.progress(t));
+                    }
+                });
+            }
+        }
         WM_PAINT => {
             let _ = ValidateRect(Some(hwnd), None);
             if !IsIconic(hwnd).as_bool() && IsWindowVisible(hwnd).as_bool() {
@@ -316,6 +337,8 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             let _ = DestroyWindow(hwnd);
         }
         WM_DESTROY => {
+            // Release Direct2D/DXGI before process teardown, on the owning thread.
+            state(|s| s.renderer = None);
             notify(hwnd, NIM_DELETE);
             PostQuitMessage(0);
         }
@@ -437,6 +460,9 @@ fn main() -> Result<()> {
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        STATE.with(|s| {
+            s.borrow_mut().take();
+        });
         if let Some(handle) = singleton {
             let _ = CloseHandle(handle);
         }
