@@ -5,19 +5,19 @@
 <title>Phoenix · Navigation study</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#101112;color:#f4f6f0;font:16px "Segoe UI",system-ui,sans-serif}
-main{width:min(100vw,410px);height:min(100dvh,830px);position:relative;overflow:hidden;background:#090b0c;border-radius:39px;box-shadow:0 0 0 1px #ffffff18,0 24px 90px #0009;isolation:isolate}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#090909;color:#f8f6fc;font:16px "Segoe UI",system-ui,sans-serif}
+main{width:min(100vw,410px);height:min(100dvh,830px);position:relative;overflow:hidden;background:#000000;border-radius:39px;box-shadow:0 0 0 1px #ffffff18,0 24px 90px #0009;isolation:isolate}
 canvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1}
 header,section{padding:0 7.6%}
 header{display:flex;align-items:center;justify-content:space-between;margin-top:8%;font-weight:600;letter-spacing:.15em;font-size:12px}
 header span{display:flex;align-items:center;gap:9px}
-header svg{width:25px;color:#d8f3c3}
-time,small{font:12px Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#b9beb7}
+header svg{width:25px;color:#c198ff}
+time,small{font:12px Consolas,monospace;letter-spacing:.1em;text-transform:uppercase;color:#c0b9cb}
 h1{font-weight:350;font-size:clamp(36px,5.9dvh,52px);line-height:1.08;letter-spacing:-.055em;margin:clamp(23px,6dvh,54px) 0 18px}
-h1 span{color:#a4a9aa}
-p{font-size:15px;color:#c4c9c5;margin:0}
-article{position:absolute;inset:auto 6% 19%;border-radius:25px;border:1px solid #ffffff28;background:linear-gradient(120deg,#30363880,#1417178c);backdrop-filter:blur(19px);padding:21px 22px;box-shadow:inset 0 1px #ffffff12}
-article small{color:#d8eacb;display:flex;justify-content:space-between}
+h1 span{color:#aca7b4}
+p{font-size:15px;color:#cdc6d9;margin:0}
+article{position:absolute;inset:auto 6% 19%;border-radius:25px;border:1px solid #ffffff28;background:linear-gradient(120deg,#362c4580,#110d198c);backdrop-filter:blur(19px);padding:21px 22px;box-shadow:inset 0 1px #ffffff12}
+article small{color:#ddc6ff;display:flex;justify-content:space-between}
 h2{font-size:22px;letter-spacing:-.035em;font-weight:500;margin:13px 0 6px}
 nav{
   position:absolute;bottom:max(30px,env(safe-area-inset-bottom));left:50%;
@@ -27,22 +27,22 @@ nav{
 }
 nav::before,#lens::after{
   content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(164deg,#ffffff20,transparent 34%,#ffffff04 70%,#e0fff319);
-  box-shadow:inset 0 1px 1px #ffffff95,inset 1px 0 1px #ffffff38,inset -1px -1px 1px #d9f4ee60,inset 0 -4px 7px #edf9ff0d;
+  background:linear-gradient(164deg,#ffffff20,transparent 34%,#ffffff04 70%,#e7d3ff19);
+  box-shadow:inset 0 1px 1px #ffffff95,inset 1px 0 1px #ffffff38,inset -1px -1px 1px #e5d2ff60,inset 0 -4px 7px #f1e4ff0d;
 }
 nav canvas{border-radius:inherit;z-index:-2;filter:saturate(1.3) brightness(1.18)}
 #lens{
   position:absolute;inset:5px auto 5px 5px;width:calc((100% - 10px)/4);border-radius:36px;
-  background:radial-gradient(ellipse at 50% 125%,#ddffd64a,transparent 60%),linear-gradient(150deg,#fff4,#ffffff10 58%,#fff2);
-  box-shadow:inset 3px 0 6px #fff2,inset 0 -2px 4px #daffde80,0 3px 10px #0005;
+  background:radial-gradient(ellipse at 50% 125%,#bb85ff68,transparent 60%),linear-gradient(150deg,#fff4,#ffffff10 58%,#fff2);
+  box-shadow:inset 3px 0 6px #fff2,inset 0 -2px 4px #d6adff80,0 3px 10px #0005;
   backdrop-filter:blur(3px) saturate(1.4);z-index:-1;pointer-events:none;
 }
 button:active svg{scale:.85}
 @media(max-width:350px){nav{width:86%}}
 @media(max-height:590px){nav{bottom:12px}}
-button{appearance:none;border:none;background:none;cursor:pointer;color:#c5cccb;flex:1;min-width:0;height:54px;border-radius:34px;display:grid;place-content:center;justify-items:center;gap:4px;font-weight:500;font-family:inherit;font-size:11px;user-select:none;-webkit-tap-highlight-color:transparent}
-button[aria-pressed=true]{color:white;text-shadow:0 0 9px #efffea66}
-button:focus-visible{outline:2px solid #dbffd0}
+button{appearance:none;border:none;background:none;cursor:pointer;color:#d3cae1;flex:1;min-width:0;height:54px;border-radius:34px;display:grid;place-content:center;justify-items:center;gap:4px;font-weight:500;font-family:inherit;font-size:11px;user-select:none;-webkit-tap-highlight-color:transparent}
+button[aria-pressed=true]{color:white;text-shadow:0 0 9px #e3caff66}
+button:focus-visible{outline:2px solid #d5b4ff}
 button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;transition:transform .28s}
 button[aria-pressed=true] svg{transform:translateY(-1px) scale(1.07)}
 @media(max-width:450px){main{width:100%;height:100dvh;border-radius:0}}
@@ -126,9 +126,9 @@ function resize(){
   background.height=canvas.height;
   const base=background.getContext('2d');
   base.scale(2,2);
-  base.fillStyle='#090b0c';
+  base.fillStyle='#000000';
   base.fillRect(0,0,w,h);
-  for(const [x,y,r,color] of [[.76,.48,.68,'#657958'],[.16,.61,.5,'#263f38'],[.7,.95,.44,'#394c45']]){
+  for(const [x,y,r,color] of [[.76,.48,.68,'#6f17e2'],[.16,.61,.5,'#350c68'],[.7,.95,.44,'#401482']]){
     const glow=base.createRadialGradient(x*w,y*h,0,x*w,y*h,w*r);
     glow.addColorStop(0,color);
     glow.addColorStop(1,'transparent');
@@ -176,7 +176,7 @@ function draw(seconds){
     ctx.moveTo(-5,h*(.56+t*.18+.023*drift));
     ctx.bezierCurveTo(w*(.35+.07*swell),h*(.58-t*.23+.077*swell),
       w*(.68-.06*drift),h*(.3+t*.48-.081*drift),w+6,h*(.39+t*.1+.035*swell));
-    ctx.strokeStyle='rgba(218,245,190,'+(.04+.44*Math.pow(1-t,8))+')';
+    ctx.strokeStyle='rgba(217,185,255,'+(.04+.44*Math.pow(1-t,8))+')';
     ctx.lineWidth=.72;
     ctx.stroke();
   }
@@ -185,7 +185,7 @@ function draw(seconds){
     ctx.beginPath();
     ctx.moveTo(0,h-23-i*.8);
     ctx.bezierCurveTo(w*.45,h-130+drift*45,w*.54,h-20+swell*45,w,h-99+i);
-    ctx.strokeStyle='rgba(189,224,191,'+(.12*(1-i/26))+')';
+    ctx.strokeStyle='rgba(196,148,255,'+(.12*(1-i/26))+')';
     ctx.stroke();
   }
   refract();
