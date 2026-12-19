@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phoenix • Calendar study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#08070b;color:#fbf9ff;font:16px 'Segoe UI',sans-serif;color-scheme:dark}
+button,input,select{color:inherit;font:inherit;border:none;background:none}button{cursor:pointer;border-radius:20px;padding:10px 14px}button:hover{background:#ffffff14}
+#app{background:radial-gradient(ellipse at 85% 113%,#5315a7,transparent 43%),#040306;max-width:1280px;margin:auto;min-height:100dvh;padding:30px 6% 135px;position:relative;overflow:hidden}
+header,.spread,.week,nav,.row,.links{display:flex;align-items:center;justify-content:space-between}header{margin-bottom:30px;font-size:13px;color:#cdc3df}
+b{font-size:12px;letter-spacing:3px;color:white}b:before{content:"";display:inline-block;background:#c399ff;clip-path:polygon(0 0,42% 32%,50% 63%,58% 32%,100% 0,50% 100%);height:20px;width:25px;margin-right:10px;vertical-align:middle}
+h1{font-size:clamp(32px,4vw,56px);letter-spacing:-.04em;font-weight:400;margin:0}em{color:#a89bb9;font-style:normal}
+h2{font-size:18px;font-weight:500}main{display:grid;grid-template-columns:1.65fr 1fr;gap:7%}
+.week{margin:25px 0 30px;touch-action:pan-y}.week button{padding:11px 0;flex:1;max-width:56px;display:grid;gap:9px;font-size:19px}.week button.on, .month .on{background:#6f17e2;color:white}
+small{font-size:11px;letter-spacing:1.3px;color:#b5a9c8}.on small{color:#fff}
+.row{margin:9px 0;gap:16px}.row time{font:13px monospace;color:#b5aac4}.event{flex:1;border:1px solid color-mix(in srgb,var(--c) 23%,transparent);background:linear-gradient(116deg,color-mix(in srgb,var(--c) 15%,#0b090eee),#15111ae0);border-radius:21px;display:flex;align-items:center;padding:8px;position:relative}.event:before{content:"";background:var(--c);height:31px;width:3px;border-radius:3px;position:absolute;left:0}.event small{color:var(--c);display:block;margin-bottom:6px}.event button:first-child{text-align:left;flex:1;overflow-wrap:anywhere}.done{opacity:.6}.done span{text-decoration:line-through}
+.check{border:1px solid #ffffff60;border-radius:50%;width:26px;height:26px;margin-right:9px;padding:0;transition:.22s}.done .check{background:#6f17e2;transform:scale(.94)}
+.now{color:#cf9dff;display:flex;align-items:center;gap:10px;font:12px monospace}.now:after{content:"";background:#984be5;height:1px;flex:1}
+aside{border-left:1px solid #ffffff19;padding-left:9%}.month{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}.month button{padding:9px 0;font-size:14px}.month small{text-align:center}.line{padding:18px 0;border-bottom:1px solid #ffffff15}
+nav{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);background:linear-gradient(160deg,#ffffff21,#251938ba);border:1px solid #ffffff52;border-radius:40px;backdrop-filter:blur(16px);width:min(340px,78%);padding:5px;box-shadow:0 10px 36px #0008}
+nav button{flex:1;font-size:11px;padding:7px 0;border-radius:28px}nav i{font-size:22px;display:block;font-style:normal;margin-bottom:3px}nav .on{background:linear-gradient(#ffffff26,#af70ff57);box-shadow:inset 0 0 0 1px #ffffff66}
+#add{position:fixed;bottom:32px;right:6%;font-size:30px;background:#6f17e2;border-radius:50%;width:56px;height:56px;padding:0}
+dialog{width:min(410px,94%);background:#18131f;border-radius:28px;border:1px solid #ffffff28;padding:24px}dialog::backdrop{background:#000a;backdrop-filter:blur(5px)}
+input,select{display:block;padding:13px;background:#ffffff0c;width:100%;margin:10px 0;border-radius:12px}.save{background:#6f17e2}
+#phone{position:fixed;right:12px;top:6px;font-size:11px;background:#231c2d;z-index:5}
+body.phone #app{max-width:410px}body.phone main{display:block}body.phone aside{display:none}body.phone #app{padding:28px 22px 160px}body.phone #add{bottom:109px;right:calc(50% - 177px)}body.phone h1{font-size:36px}
+@media(max-width:760px){main{display:block}aside,#phone{display:none}#add{bottom:110px}#app{padding:25px 5% 170px}.week button{font-size:17px}.row{gap:10px}}
+</style>
+<button id="phone">Phone view</button>
+<div id="app"><header><b>PHOENIX</b><span>Offline preview</span></header>
+<main><section><div class="spread"><h1 id="title"></h1><div class="links"><button onclick="move(-7)">‹</button><button onclick="move(7)">›</button></div></div>
+<div id="week" class="week"></div><div class="spread"><small id="summary"></small><input aria-label="Jump to date" id="date" type="date" style="width:145px;margin:0;padding:6px;font-size:13px"></div><div id="rows"></div></section>
+<aside><div class="spread"><button onclick="month(-1)">‹</button><h2 id="monthTitle"></h2><button onclick="month(1)">›</button></div><div id="month" class="month"></div><br><h2>Coming up</h2><div id="next"></div></aside></main>
+<nav id="dock"></nav><button id="add" aria-label="Add session">+</button></div>
+<dialog id="editor"><form id="form"><h2>Study session</h2><input name="title" placeholder="What are you working on?" required maxlength="80"><input name="subject" placeholder="Subject"><select name="kind"><option>Class</option><option>Deadline</option><option>Task</option></select><input type="date" name="date" required><input type="time" name="time" required><div class="spread"><button type="button" onclick="q('editor').close()">Cancel</button><button class="save">Save</button></div></form></dialog>
+<script>
+const q=id=>document.getElementById(id), today=new Date(),fmt=(d,o)=>d.toLocaleDateString('en-US',o),iso=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(n=>String(n).padStart(2,'0')).join('-'),plus=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n),esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;')
+let day=today,tab=1,edit,items=[
+['08:45','Linear algebra','Mathematics','Class',0],['10:30','Circuit analysis','Electronics','Class',0],['14:00','Lab record','Physics','Deadline',0],['17:15','Revise module 2','Programming','Task',0],['09:10','Problem set','Mathematics','Deadline',1],['12:30','Practical exam','Electronics','Class',2]].map(([time,title,subject,kind,n],i)=>({time,title,subject,kind,date:iso(plus(day,n)),done:i===0}))
+const move=n=>{day=plus(day,n);draw()},month=n=>{day=new Date(day.getFullYear(),day.getMonth()+n,1);draw()}
+function pick(d){day=new Date(d+'T12:00');draw()}
+function change(n){tab=n;if(!tab)day=today;draw()}
+function openRow(i){edit=i;const form=q('form');form.reset();Object.entries(items[i]||{time:'09:00',date:iso(day)}).forEach(([k,v])=>{if(form.elements[k])form.elements[k].value=v});q('editor').showModal()}
+q('form').onsubmit=e=>{e.preventDefault();const x=Object.fromEntries(new FormData(e.target));if(edit==null)items.push(x);else Object.assign(items[edit],x);q('editor').close();pick(x.date)}
+q('phone').onclick=()=>{document.body.classList.toggle('phone');q('phone').textContent=document.body.classList.contains('phone')?'Desktop view':'Phone view'}
+q('add').onclick=()=>openRow();q('date').onchange=e=>{if(e.target.value)pick(e.target.value)}
+let start;q('week').onpointerdown=e=>start=e.clientX;q('week').onpointerup=e=>{if(Math.abs(e.clientX-start)>42)move(e.clientX<start?7:-7)}
+function draw(){
+const key=iso(day),first=new Date(day.getFullYear(),day.getMonth(),1),head=fmt(day,{month:'long'}),all=items.slice().sort((a,b)=>(a.date+a.time).localeCompare(b.date+b.time)),list=all.filter(e=>tab===2?true:tab===3?!e.done:e.date===key)
+q('title').innerHTML=['Today',head+' <em>'+day.getDate()+'</em>','Library','Review'][tab]
+q('summary').textContent=list.filter(e=>!e.done).length+' REMAINING';q('date').value=key
+q('week').innerHTML=Array.from({length:7},(_,i)=>{let d=plus(day,i-(day.getDay()+6)%7);return '<button class="'+(key===iso(d)?'on':'')+'" onclick="pick(\''+iso(d)+'\')"><small>'+fmt(d,{weekday:'short'}).toUpperCase()+'</small>'+d.getDate()+'</button>'}).join('')
+q('monthTitle').textContent=head+' '+day.getFullYear()
+q('month').innerHTML=[...'MTWTFSS'].map(c=>'<small>'+c+'</small>').join('')+'<i></i>'.repeat((first.getDay()+6)%7)+Array.from({length:new Date(day.getFullYear(),day.getMonth()+1,0).getDate()},(_,i)=>'<button class="'+(i+1===day.getDate()?'on':'')+'" onclick="move('+(i+1-day.getDate())+')">'+(i+1)+'</button>').join('')
+const current=new Date().toTimeString().slice(0,5),now='<p class="now">'+current+' · NOW</p>';let marker=key===iso(today)&&tab<2?now:''
+q('rows').innerHTML=list.map(e=>{let i=items.indexOf(e),before=e.time>=current?marker:'';if(before)marker='';return before+'<div class="row '+(e.done?'done':'')+'"><time>'+(tab>1?e.date.slice(5)+'<br>':'')+e.time+'</time><div class="event" style="--c:'+({Class:'#b394ff',Deadline:'#ffab97',Task:'#6bdccd'}[e.kind])+'"><button onclick="openRow('+i+')"><small>'+esc(e.kind+' · '+e.subject)+'</small><span>'+esc(e.title)+'</span></button><button class="check" aria-label="Toggle completion" onclick="items['+i+'].done=!items['+i+'].done;draw()">'+(e.done?'✓':'')+'</button></div></div>'}).join('')+marker+(list.length?'':'<h2>Nothing scheduled</h2>')
+q('next').innerHTML=all.filter(e=>e.date>key&&!e.done).slice(0,3).map(e=>'<div class="line"><small>'+e.date+' · '+e.time+'</small><br>'+esc(e.title)+'</div>').join('')
+q('dock').innerHTML=['Today','Calendar','Library','Review'].map((s,i)=>'<button class="'+(i===tab?'on':'')+'" onclick="change('+i+')"><i>'+['⌂','▦','⊞','↻'][i]+'</i>'+s+'</button>').join('')}
+draw();setInterval(draw,60000)
+</script></html>

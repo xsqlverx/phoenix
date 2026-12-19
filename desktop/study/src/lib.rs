@@ -172,7 +172,8 @@ impl Agenda {
             .sort_by(|a, b| (&a.date, &a.time, &a.id).cmp(&(&b.date, &b.time, &b.id)));
         Ok(changes)
     }
-    pub fn seal(&self, key: &str) -> DataResult<Vec<u8>> {
+    pub fn seal(&self,key:&str)->DataResult<Vec<u8>> { self.seal_for(key,CONTEXT) }
+    pub fn seal_for(&self,key:&str,aad:&[u8])->DataResult<Vec<u8>> {
         let mut nonce = [0; 12];
         OsRng.fill_bytes(&mut nonce);
         let data = serde_json::to_vec(self).map_err(|_| "Cannot encode agenda.")?;
@@ -183,7 +184,7 @@ impl Agenda {
                     Nonce::from_slice(&nonce),
                     Payload {
                         msg: &data,
-                        aad: CONTEXT,
+                        aad,
                     },
                 )
                 .map_err(|_| "Export failed.")?,
@@ -193,7 +194,8 @@ impl Agenda {
         }
         Ok(out)
     }
-    pub fn open(bytes: &[u8], key: &str) -> DataResult<Self> {
+    pub fn open(bytes:&[u8],key:&str)->DataResult<Self>{Self::open_for(bytes,key,CONTEXT)}
+    pub fn open_for(bytes:&[u8],key:&str,aad:&[u8])->DataResult<Self>{
         if !(28..=LIMIT).contains(&bytes.len()) {
             return Err("Invalid file size.");
         }
@@ -202,7 +204,7 @@ impl Agenda {
                 Nonce::from_slice(&bytes[..12]),
                 Payload {
                     msg: &bytes[12..],
-                    aad: CONTEXT,
+                    aad,
                 },
             )
             .map_err(|_| "Different pairing code or damaged file.")?;

@@ -26,26 +26,40 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.*
 
+import androidx.compose.foundation.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+
+internal typealias Commit = (String, (Study) -> Study) -> Unit
 private fun Context.notice(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
 @Composable
 internal fun StudyApp() {
-    val context = LocalContext.current
-    val store = remember { StudyStore(context) }
+    val context = LocalContext.current.applicationContext
+    val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    var study by remember { mutableStateOf<Study?>(null) }
+    val study by Link.current.collectAsState()
     var failed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    var open by remember { mutableStateOf(false) }
     var clock by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(store) {
-        try { study = withContext(Dispatchers.IO) { store.read() } }
-        catch (_: Exception) { failed = true }
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            clock = LocalDateTime.now()
-            delay(60_000L - System.currentTimeMillis() % 60_000L)
+    LaunchedEffect(owner) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try { Link.load(context) } catch (_: Exception) { failed = true; return@repeatOnLifecycle }
+            launch {
+                while (isActive) {
+                    clock = LocalDateTime.now()
+                    delay(60_000L - System.currentTimeMillis() % 60_000L)
+                }
+            }
+            while (isActive) {
+                if (Link.current.value?.host?.isNotEmpty() == true) Link.sync(context)
+                delay(30_000)
+            }
         }
     }
     val data = study
@@ -59,36 +73,27 @@ internal fun StudyApp() {
         busy = true
         scope.launch {
             try {
-                study = withContext(Dispatchers.IO) {
-                    transform(data).also { store.save(it) }
-                }
+                Link.update(context, transform)
                 if (message.isNotBlank()) context.notice(message)
             } catch (_: Exception) {
-                context.notice("Save or import failed. Check the file and pairing code. Your existing plan is unchanged.")
+                context.notice("Could not save. Check the entry, file or code. Your plan is unchanged.")
+                return@launch
             } finally { busy = false }
+            if (Link.current.value?.host?.isNotEmpty() == true) Link.sync(context)
         }
     }
-    Phoenix(data, clock, { open = true })
-    if (open) {
-        Planner(data, busy, { if (!busy) open = false }, ::commit)
-    }
+    Phoenix(data, clock, busy, ::commit)
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
-                    commit: (String, (Study) -> Study) -> Unit) {
+internal fun Devices(data: Study, busy: Boolean, close: () -> Unit, commit: Commit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var date by remember { mutableStateOf(LocalDate.now()) }
-    var time by remember { mutableStateOf(LocalTime.now().plusHours(1).format(hm)) }
-    var title by remember { mutableStateOf("") }
-    var kind by remember { mutableStateOf("") }
-    var subject by remember { mutableStateOf("") }
-    var weeks by remember { mutableStateOf("1") }
-    val subjects = data.agenda.entries.map { it.subject }.filter { it.isNotBlank() }.distinct().sorted()
+    var host by remember { mutableStateOf(data.host) }
     var code by remember { mutableStateOf("") }
-    var sync by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
+    val status by Link.status.collectAsState()
     val export = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         if (uri != null) scope.launch {
             exporting = true
@@ -117,115 +122,107 @@ private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
                     }
                     out.toByteArray()
                 }
-                old.copy(agenda = old.agenda.merge(Agenda.open(bytes, pair)), code = pair)
+                old.copy(agenda = old.agenda.merge(Agenda.open(bytes, pair)), code = pair, host = if (old.code == pair) old.host else "")
             }
             code = ""
         }
     }
-    val enabled = !busy && !exporting
-    val onDate = data.agenda.entries.filter { it.date == date.toString() }
-    AlertDialog(onDismissRequest = { if (enabled) close() },
-        title = { Text(if (sync) "Offline sync" else "Study planner") },
-        text = {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (sync) {
-                    item { Text(if (data.code.isEmpty())
-                        "On Windows, open Plan → Pair and export a .phx file. Type the private code below and import the file to confirm pairing."
-                        else "Paired · Manual file transfer. Export a .phx file and move it to your PC. Import the PC’s file here after offline changes.") }
-                    item { OutlinedTextField(code, { code = it.lowercase(Locale.ROOT).filterNot { c -> c.isWhitespace() || c == '-' }.take(32) },
-                        singleLine = true, visualTransformation = PasswordVisualTransformation(),
-                        label = { Text(if (data.code.isEmpty()) "32-digit hex code" else "New code (optional)") }) }
-                    item { Button(enabled = enabled && tokenPattern.matches(code.ifEmpty { data.code }),
-                        onClick = { receive.launch(arrayOf("*/*")) }) { Text("Import and merge") } }
-                    if (data.code.isNotEmpty()) item {
-                        OutlinedButton(enabled = enabled, onClick = { export.launch("Phoenix-${LocalDate.now()}.phx") }) {
-                            Text("Export encrypted file")
-                        }
-                    }
-                    item { Text("Only study entries travel. Keep the code separate from the file. A new code replaces the old pairing only after successful import.") }
-                } else {
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { date = date.minusDays(1) }) { Text("‹") }
-                            TextButton(modifier = Modifier.weight(1f), onClick = {
-                                DatePickerDialog(context, { _, y, m, d -> date = LocalDate.of(y,m+1,d) },
-                                    date.year,date.monthValue-1,date.dayOfMonth).show()
-                            }) { Text(date.format(DateTimeFormatter.ofPattern("dd MMM yyyy"))) }
-                            TextButton(onClick = { date = date.plusDays(1) }) { Text("›") }
-                        }
-                    }
-                    item {
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            listOf("" to "Task", "class" to "S2 class", "deadline" to "Deadline").forEach { (key, name) ->
-                                FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(name) })
-                            }
-                        }
-                    }
-                    if (kind.isNotEmpty()) {
-                        item {
-                            OutlinedTextField(subject, { subject = it.take(32) }, singleLine = true,
-                                label = { Text("S2 subject") })
-                        }
-                        if (subjects.isNotEmpty()) item {
-                            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                items(subjects) { name ->
-                                    AssistChip(onClick = { subject = name }, label = { Text(name) })
-                                }
-                            }
-                        }
-                        if (kind == "class") item {
-                            OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(2) }, singleLine = true,
-                                label = { Text("Weekly classes (1–24)") })
-                        }
-                    }
-                    item { OutlinedTextField(title, { title = it.take(80) }, singleLine = true,
-                        label = { Text(when (kind) { "class" -> "Class detail (optional)"; "deadline" -> "Due item"; else -> "Study task" }) }) }
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = {
-                                val t = LocalTime.parse(time)
-                                TimePickerDialog(context, { _, h, m -> time = LocalTime.of(h,m).format(hm) },
-                                    t.hour,t.minute,true).show()
-                            }) { Text(time) }
-                            Button(enabled = enabled && (title.isNotBlank() || kind == "class") &&
-                                (kind.isEmpty() || subject.isNotBlank()), onClick = {
-                                val count = if (kind == "class") weeks.toIntOrNull() ?: 0 else 1
-                                if (count !in 1..24) {
-                                    context.notice("Choose between 1 and 24 weeks.")
-                                    return@Button
-                                }
-                                val row = runCatching { Entry(title.trim().ifEmpty { "Lecture" },date.toString(),time,
-                                    kind = kind, subject = if (kind.isEmpty()) "" else subject.trim()) }.getOrNull()
-                                if (row == null) context.notice("Choose a date from 2000 to 2099 and a valid title.")
-                                else {
-                                    commit("Saved locally") { it.copy(agenda = it.agenda.schedule(row, count)) }
-                                    title = ""
-                                }
-                            }) { Text(when (kind) { "class" -> "Add class"; "deadline" -> "Add due"; else -> "Add task" }) }
-                        }
-                    }
-                    if (onDate.isEmpty()) item { Text("Nothing planned for this day.") }
-                    items(onDate, key = { it.id }) { row ->
-                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                            .toggleable(row.done, enabled = enabled, role = Role.Checkbox) {
-                                commit("") { it.copy(agenda = it.agenda.merge(Agenda(listOf(row.toggle())))) }
-                            }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(row.done, enabled = enabled, onCheckedChange = null,
-                                modifier = Modifier.padding(end = 12.dp))
-                            Text(row.time + "  " + row.label)
-                        }
-                    }
-                    item {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Animate waves", Modifier.weight(1f))
-                            Switch(data.motion, enabled = enabled, onCheckedChange = { value ->
-                                commit("") { it.copy(motion = value) }
-                            })
-                        }
-                    }
+
+    val enabled = !busy && !exporting && status != "Syncing…"
+    ModalBottomSheet(onDismissRequest = close, containerColor = Color(0xff141019),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Devices", fontSize = 30.sp, fontWeight = FontWeight.Light)
+            Text(if (data.host.isEmpty()) "Open Sync on your PC and enable Tailscale. Enter its address and private code once."
+                else "Linked to ${data.host} · $status", color = Color(0xffd1c0e9))
+            if (data.lastSync > 0) Text("Last sync  " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(data.lastSync)), fontSize = 13.sp)
+            OutlinedTextField(host, { host = it.trim().take(15) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                label = { Text("PC Tailscale IPv4") }, shape = RoundedCornerShape(18.dp))
+            OutlinedTextField(code, { code = it.lowercase(Locale.ROOT).filterNot { c -> c.isWhitespace() || c == '-' }.take(32) },
+                singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
+                shape = RoundedCornerShape(18.dp),label = { Text(if(data.code.isEmpty()) "Pairing code" else "New code if changed") })
+            Button(modifier = Modifier.fillMaxWidth(),enabled = enabled && host.isNotBlank() && tokenPattern.matches(code.ifEmpty { data.code }),
+                onClick = { scope.launch {
+                    if (Link.sync(context.applicationContext,host,code)) code = ""
+                    context.notice(Link.status.value)
+                } }) { Text(if (data.host.isEmpty()) "Pair and sync" else "Sync now") }
+            if (data.host.isNotEmpty()) TextButton(enabled = enabled,onClick = {
+                commit("Automatic sync stopped") { it.copy(host = "",lastSync = 0) }
+                Link.schedule(context,false); host = ""
+            }) { Text("Disconnect PC") }
+            HorizontalDivider()
+            Text("Encrypted backups", color = Color(0xffdccaff))
+            Text("Use the PC code above to restore an older .phx file.", fontSize = 13.sp)
+            Row {
+                TextButton(enabled = enabled && tokenPattern.matches(code.ifEmpty { data.code }),
+                    onClick = { receive.launch(arrayOf("*/*")) }) { Text("Import and merge") }
+                TextButton(enabled = enabled && data.code.isNotEmpty(),
+                    onClick = { export.launch("Phoenix-${LocalDate.now()}.phx") }) { Text("Export backup") }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Animate waves",Modifier.weight(1f))
+                Switch(data.motion,enabled = enabled,onCheckedChange = { value -> commit("") { it.copy(motion=value) } })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Unit, commit: Commit) {
+    val context = LocalContext.current
+    var date by remember { mutableStateOf(edit?.let { LocalDate.parse(it.date) } ?: start) }
+    var time by remember { mutableStateOf(edit?.time ?: LocalTime.now().plusHours(1).format(hm)) }
+    var title by remember { mutableStateOf(edit?.title ?: "") }
+    var kind by remember { mutableStateOf(edit?.kind ?: "") }
+    var subject by remember { mutableStateOf(edit?.subject ?: "") }
+    var weeks by remember { mutableStateOf("1") }
+    val subjects = remember(data.agenda) { data.agenda.entries.map { it.subject }.filter(String::isNotBlank).distinct().sorted() }
+    val shape = RoundedCornerShape(18.dp)
+    ModalBottomSheet(onDismissRequest = close,containerColor = Color(0xff141019),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(if(edit==null) "New session" else "Edit session", fontSize = 30.sp,fontWeight = FontWeight.Light)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("" to "Task","class" to "S2 class","deadline" to "Deadline").forEach { (id,label) ->
+                    FilterChip(kind==id,{kind=id},{Text(label)},shape=shape)
                 }
             }
-        },
-        dismissButton = { TextButton(enabled = enabled, onClick = { sync = !sync }) { Text(if (sync) "Plan" else "Sync") } },
-        confirmButton = { TextButton(enabled = enabled, onClick = close) { Text("Done") } })
+            OutlinedTextField(title,{title=it.take(80)},singleLine=true,shape=shape,modifier=Modifier.fillMaxWidth(),
+                label={Text(when(kind){"class"->"Class detail (optional)";"deadline"->"Due item";else->"Study task"})})
+            if(kind.isNotEmpty()) {
+                OutlinedTextField(subject,{subject=it.take(32)},singleLine=true,shape=shape,modifier=Modifier.fillMaxWidth(),label={Text("Subject")})
+                if(subjects.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                    items(subjects){s->AssistChip(onClick={subject=s},label={Text(s)})}
+                }
+                if(kind=="class" && edit==null) OutlinedTextField(weeks,{weeks=it.filter(Char::isDigit).take(2)},singleLine=true,shape=shape,label={Text("Weekly classes (1–24)")})
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick={DatePickerDialog(context,{_,y,m,d->date=LocalDate.of(y,m+1,d)},date.year,date.monthValue-1,date.dayOfMonth).show()},modifier=Modifier.weight(1f)){
+                    Text(date.format(DateTimeFormatter.ofPattern("d MMM yyyy")))
+                }
+                OutlinedButton(onClick={val t=LocalTime.parse(time)
+                    TimePickerDialog(context,{_,h,m->time=LocalTime.of(h,m).format(hm)},t.hour,t.minute,true).show()}){Text(time)}
+            }
+            Button(modifier=Modifier.fillMaxWidth().height(54.dp),enabled=(kind=="class"||title.isNotBlank())&&(kind.isEmpty()||subject.isNotBlank()),onClick={
+                val n=if(kind=="class"&&edit==null) weeks.toIntOrNull()?:0 else 1
+                if(n !in 1..24 || date.year !in 2000..2099 || date.plusWeeks(n-1L).year>2099){
+                    context.notice("Choose 1–24 weeks within 2000–2099.")
+                    return@Button
+                }
+                val row=Entry(title.trim().ifBlank{"Lecture"},date.toString(),time,kind=kind,subject=if(kind.isEmpty()) "" else subject.trim())
+                commit("Saved locally"){old->
+                    val agenda=if(edit==null) old.agenda.schedule(row,n) else {
+                        val current=old.agenda.entries.first { it.id==edit.id }
+                        check(current.stamp==edit.stamp)
+                        old.agenda.merge(Agenda(listOf(row.copy(id=edit.id,done=edit.done,rev=edit.rev+1))))
+                    }
+                    old.copy(agenda=agenda)
+                }
+                close()
+            }){Text(if(edit==null)"Add to calendar" else "Save changes")}
+        }
+    }
 }

@@ -63,9 +63,9 @@ internal data class Agenda(val entries: List<Entry> = emptyList()) {
         return Agenda(rows.values.sortedWith(compareBy({ it.date }, { it.time }, { it.id })))
     }
     fun json(): JSONObject = JSONObject().put("entries", JSONArray().also { a -> entries.forEach { a.put(it.json()) } })
-    fun seal(key: String): ByteArray {
+    fun seal(key: String, aad: ByteArray = "PhoenixStudy/1".toByteArray()): ByteArray {
         val nonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
-        val bytes = nonce + cipher(Cipher.ENCRYPT_MODE, key, nonce).doFinal(json().toString().toByteArray())
+        val bytes = nonce + cipher(Cipher.ENCRYPT_MODE, key, nonce, aad).doFinal(json().toString().toByteArray())
         require(bytes.size <= LIMIT)
         return bytes
     }
@@ -80,17 +80,17 @@ internal data class Agenda(val entries: List<Entry> = emptyList()) {
                     e.optString("kind", ""), e.optString("subject", ""))
             }))
         }
-        private fun cipher(mode: Int, key: String, nonce: ByteArray): Cipher {
+        private fun cipher(mode: Int, key: String, nonce: ByteArray, aad: ByteArray): Cipher {
             require(tokenPattern.matches(key))
             val raw = key.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
             return Cipher.getInstance("AES/GCM/NoPadding").apply {
                 init(mode, SecretKeySpec(raw, "AES"), GCMParameterSpec(128, nonce))
-                updateAAD("PhoenixStudy/1".toByteArray())
+                updateAAD(aad)
             }
         }
-        fun open(data: ByteArray, key: String): Agenda {
+        fun open(data: ByteArray, key: String, aad: ByteArray = "PhoenixStudy/1".toByteArray()): Agenda {
             require(data.size in 28..LIMIT)
-            val plain = cipher(Cipher.DECRYPT_MODE, key, data.copyOf(12)).doFinal(data, 12, data.size - 12)
+            val plain = cipher(Cipher.DECRYPT_MODE, key, data.copyOf(12), aad).doFinal(data, 12, data.size - 12)
             return parse(JSONObject(plain.decodeToString()))
         }
     }
