@@ -174,7 +174,7 @@ private fun Dock(active: Int, modifier: Modifier, select: (Int) -> Unit) {
                 Column(Modifier.weight(1f).height(54.dp).clip(capsule)
                     .selectable(selected, role = Role.Tab) { select(index) },
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.scale(zoom)) { Glyph(page.icon, tint) }
+                    Box(Modifier.graphicsLayer { scaleX = zoom; scaleY = zoom }) { Glyph(page.icon, tint) }
                     Text(page.name, Modifier.padding(top = 4.dp), fontSize = 11.sp, lineHeight = 13.sp,
                         fontWeight = FontWeight.Medium, color = tint, maxLines = 1)
                 }
