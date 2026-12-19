@@ -43,6 +43,25 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/native -> target
+      - run: cargo build --release --manifest-path desktop/native/Cargo.toml
+      - run: Get-FileHash desktop/native/target/release/phoenix-native.exe | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phoenix-Native
+          path: |
+            desktop/native/target/release/phoenix-native.exe
+            desktop/native/Cargo.lock
+          if-no-files-found: error
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 45
