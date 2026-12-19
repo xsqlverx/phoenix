@@ -19,20 +19,40 @@ internal val hm: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", java.u
 internal data class Entry(
     val title: String, val date: String, val time: String,
     val id: String = token(), val done: Boolean = false, val rev: Long = 1,
-    val stamp: String = token()
+    val stamp: String = token(), val kind: String = "", val subject: String = ""
 ) {
     init {
+        require(kind in listOf("", "class", "deadline") && (kind.isEmpty() || subject.isNotBlank()))
+        require(subject.length <= 32 && subject.none { it.isISOControl() })
         require(title.isNotBlank() && title.length <= 80 && title.none { it.isISOControl() })
         require(LocalDate.parse(date).let { it.year in 2000..2099 && it.toString() == date })
         require(LocalTime.parse(time).format(hm) == time)
         require(tokenPattern.matches(id) && tokenPattern.matches(stamp) && rev in 1..1_000_000_000L)
     }
+    val label: String get() = when (kind) {
+        "class" -> "Class · $subject · $title"
+        "deadline" -> "Due · $subject · $title"
+        else -> title
+    }
     fun toggle() = copy(done = !done, rev = rev + 1, stamp = token())
     fun json(): JSONObject = JSONObject().put("title", title).put("date", date).put("time", time)
-        .put("id", id).put("done", done).put("rev", rev).put("stamp", stamp)
+        .put("id", id).put("done", done).put("rev", rev).put("stamp", stamp).put("kind", kind).put("subject", subject)
 }
 
 internal data class Agenda(val entries: List<Entry> = emptyList()) {
+    fun schedule(row: Entry, weeks: Int): Agenda {
+        require(weeks in 1..24 && (row.kind == "class" || weeks == 1))
+        val start = LocalDate.parse(row.date)
+        val batch = List(weeks) { i ->
+            row.copy(date = start.plusWeeks(i.toLong()).toString(), id = token(), stamp = token())
+        }.filterNot { new ->
+            new.kind.isNotEmpty() && entries.any { old ->
+                old.kind == new.kind && old.subject == new.subject && old.title == new.title &&
+                    old.date == new.date && old.time == new.time
+            }
+        }
+        return merge(Agenda(batch))
+    }
     fun merge(other: Agenda): Agenda {
         val rows = entries.associateBy { it.id }.toMutableMap()
         for (e in other.entries) {
@@ -56,7 +76,8 @@ internal data class Agenda(val entries: List<Entry> = emptyList()) {
             return Agenda().merge(Agenda(List(a.length()) { i ->
                 val e = a.getJSONObject(i)
                 Entry(e.getString("title"), e.getString("date"), e.getString("time"),
-                    e.getString("id"), e.getBoolean("done"), e.getLong("rev"), e.getString("stamp"))
+                    e.getString("id"), e.getBoolean("done"), e.getLong("rev"), e.getString("stamp"),
+                    e.optString("kind", ""), e.optString("subject", ""))
             }))
         }
         private fun cipher(mode: Int, key: String, nonce: ByteArray): Cipher {

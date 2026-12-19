@@ -84,7 +84,7 @@ internal fun Phoenix(data: Study, now: java.time.LocalDateTime, plan: () -> Unit
     val live = listOf(
         pages[0].copy(intro = greeting, summary = "${today.count { !it.done }} tasks left today"),
         pages[1].copy(title = day + ".", summary = "${today.count { it.done }} of ${today.size} tasks complete"),
-        pages[2].copy(summary = "Local study plan"),
+        pages[2].copy(summary = "${data.agenda.entries.map { it.subject }.filter { it.isNotBlank() }.distinct().size} S2 subjects"),
         pages[3].copy(summary = "${pending.size} tasks remaining")
     )
     var active by rememberSaveable { mutableIntStateOf(0) }
@@ -117,13 +117,13 @@ internal fun Phoenix(data: Study, now: java.time.LocalDateTime, plan: () -> Unit
                 val item = when (index) {
                     1 -> today.firstOrNull { !it.done } ?: today.firstOrNull()
                     2 -> data.agenda.entries.lastOrNull()
-                    3 -> pending.firstOrNull()
+                    3 -> pending.firstOrNull { it.kind == "deadline" } ?: pending.firstOrNull()
                     else -> next
                 }
                 val page = live[index].copy(
                     label = listOf("Up next", "Today", "Last scheduled", "To review")[index],
                     value = item?.time ?: "",
-                    topic = item?.title ?: if (index == 1) "Today is clear" else "Plan a study session",
+                    topic = item?.label ?: if (index == 1) "Today is clear" else "Plan a study session",
                     detail = item?.let { it.date + if (it.done) " · Completed" else " · Open planner" }
                         ?: "Tap to open your planner")
                 BoxWithConstraints(Modifier.fillMaxSize()) {

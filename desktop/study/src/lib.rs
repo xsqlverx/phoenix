@@ -18,6 +18,10 @@ pub fn token() -> String {
 pub struct Entry {
     pub id: String,
     pub title: String,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub kind: String,
     pub date: String,
     pub time: String,
     pub done: bool,
@@ -34,6 +38,8 @@ impl Entry {
         let s = Self {
             id: token(),
             title: title.trim().to_string(),
+            subject: String::new(),
+            kind: String::new(),
             date: date.into(),
             time: time.into(),
             done: false,
@@ -43,10 +49,25 @@ impl Entry {
         s.validate()?;
         Ok(s)
     }
+    pub fn label(&self) -> String {
+        if self.kind.is_empty() {
+            return self.title.clone();
+        }
+        format!(
+            "{} · {} · {}",
+            if self.kind == "class" { "Class" } else { "Due" },
+            self.subject,
+            self.title
+        )
+    }
     fn validate(&self) -> DataResult<()> {
         if !valid_token(&self.id)
             || !valid_token(&self.stamp)
             || !(1..=1_000_000_000).contains(&self.rev)
+            || !matches!(self.kind.as_str(), "" | "class" | "deadline")
+            || (!self.kind.is_empty() && self.subject.trim().is_empty())
+            || self.subject.encode_utf16().count() > 32
+            || self.subject.chars().any(char::is_control)
             || self.title.trim().is_empty()
             || self.title.encode_utf16().count() > 80
             || self.title.chars().any(char::is_control)
@@ -84,6 +105,44 @@ pub struct Agenda {
     pub entries: Vec<Entry>,
 }
 impl Agenda {
+    pub fn schedule(
+        &mut self,
+        title: &str,
+        date: &str,
+        time: &str,
+        kind: &str,
+        subject: &str,
+        weeks: u32,
+    ) -> DataResult<usize> {
+        if !(1..=24).contains(&weeks) || (kind != "class" && weeks != 1) {
+            return Err("Use 1–24 weeks for classes.");
+        }
+        let mut first = Entry::new(title, date, time)?;
+        first.kind = kind.into();
+        first.subject = subject.trim().into();
+        first.validate()?;
+        let start = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "Invalid date.")?;
+        let mut rows = Vec::new();
+        for week in 0..weeks {
+            let mut row = first.clone();
+            row.date = (start + chrono::Days::new(7 * week as u64)).to_string();
+            if !kind.is_empty()
+                && self.entries.iter().any(|e| {
+                    e.date == row.date
+                        && e.time == time
+                        && e.subject == row.subject
+                        && e.kind == kind
+                        && e.title == row.title
+                })
+            {
+                continue;
+            }
+            row.id = token();
+            row.stamp = token();
+            rows.push(row);
+        }
+        self.merge(Self { entries: rows })
+    }
     pub fn merge(&mut self, other: Self) -> DataResult<usize> {
         if other.entries.len() > 2000 {
             return Err("Too many entries.");
@@ -162,6 +221,30 @@ fn cipher(key: &str) -> DataResult<Aes128Gcm> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timetable() {
+        let mut a = Agenda::default();
+        assert_eq!(
+            a.schedule("Lab", "2028-02-22", "09:00", "class", "Sample", 3)
+                .unwrap(),
+            3
+        );
+        assert_eq!(a.entries[1].date, "2028-02-29");
+        assert_eq!(
+            a.schedule("Lab", "2028-02-22", "09:00", "class", "Sample", 3)
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            a.schedule("Record", "2028-03-03", "12:00", "deadline", "Sample", 1)
+                .unwrap(),
+            1
+        );
+        assert!(a
+            .schedule("Late", "2099-12-31", "09:00", "class", "Sample", 2)
+            .is_err());
+        assert_eq!(a.entries.len(), 4);
+    }
     #[test]
     fn calendar() {
         assert!(Entry::new("Mock", "2028-02-29", "23:59").is_ok());

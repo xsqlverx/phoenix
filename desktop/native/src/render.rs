@@ -39,7 +39,11 @@ fn pages(data: &Study) -> [[String; 9]; 4] {
             .find(|e| !e.done)
             .or_else(|| today.first().copied()),
         all.last(),
-        pending.first().copied(),
+        pending
+            .iter()
+            .copied()
+            .find(|e| e.kind == "deadline")
+            .or_else(|| pending.first().copied()),
     ];
     let tabs = [
         (
@@ -63,7 +67,14 @@ fn pages(data: &Study) -> [[String; 9]; 4] {
             "\u{E8F1}",
             "Your",
             "library.",
-            format!("{} saved study tasks", all.len()),
+            format!(
+                "{} S2 subjects",
+                all.iter()
+                    .map(|e| &e.subject)
+                    .filter(|s| !s.is_empty())
+                    .collect::<std::collections::BTreeSet<_>>()
+                    .len()
+            ),
             "LAST SCHEDULED",
         ),
         (
@@ -78,10 +89,11 @@ fn pages(data: &Study) -> [[String; 9]; 4] {
     std::array::from_fn(|i| {
         let (name, icon, intro, title, summary, label) = &tabs[i];
         let (time, topic, detail) = if let Some(e) = items[i] {
-            let topic = if e.title.chars().count() > 23 {
-                format!("{}…", e.title.chars().take(22).collect::<String>())
+            let label = e.label();
+            let topic = if label.chars().count() > 23 {
+                format!("{}…", label.chars().take(22).collect::<String>())
             } else {
-                e.title.clone()
+                label
             };
             (
                 e.time.clone(),

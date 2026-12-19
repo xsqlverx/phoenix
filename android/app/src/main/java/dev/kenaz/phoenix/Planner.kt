@@ -80,6 +80,10 @@ private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
     var date by remember { mutableStateOf(LocalDate.now()) }
     var time by remember { mutableStateOf(LocalTime.now().plusHours(1).format(hm)) }
     var title by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("") }
+    var subject by remember { mutableStateOf("") }
+    var weeks by remember { mutableStateOf("1") }
+    val subjects = data.agenda.entries.map { it.subject }.filter { it.isNotBlank() }.distinct().sorted()
     var code by remember { mutableStateOf("") }
     var sync by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -148,8 +152,32 @@ private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
                             TextButton(onClick = { date = date.plusDays(1) }) { Text("›") }
                         }
                     }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            listOf("" to "Task", "class" to "S2 class", "deadline" to "Deadline").forEach { (key, name) ->
+                                FilterChip(selected = kind == key, onClick = { kind = key }, label = { Text(name) })
+                            }
+                        }
+                    }
+                    if (kind.isNotEmpty()) {
+                        item {
+                            OutlinedTextField(subject, { subject = it.take(32) }, singleLine = true,
+                                label = { Text("S2 subject") })
+                        }
+                        if (subjects.isNotEmpty()) item {
+                            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(subjects) { name ->
+                                    AssistChip(onClick = { subject = name }, label = { Text(name) })
+                                }
+                            }
+                        }
+                        if (kind == "class") item {
+                            OutlinedTextField(weeks, { weeks = it.filter(Char::isDigit).take(2) }, singleLine = true,
+                                label = { Text("Weekly classes (1–24)") })
+                        }
+                    }
                     item { OutlinedTextField(title, { title = it.take(80) }, singleLine = true,
-                        label = { Text("Study task") }) }
+                        label = { Text(when (kind) { "class" -> "Class detail (optional)"; "deadline" -> "Due item"; else -> "Study task" }) }) }
                     item {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = {
@@ -157,14 +185,21 @@ private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
                                 TimePickerDialog(context, { _, h, m -> time = LocalTime.of(h,m).format(hm) },
                                     t.hour,t.minute,true).show()
                             }) { Text(time) }
-                            Button(enabled = enabled && title.isNotBlank(), onClick = {
-                                val row = runCatching { Entry(title.trim(),date.toString(),time) }.getOrNull()
+                            Button(enabled = enabled && (title.isNotBlank() || kind == "class") &&
+                                (kind.isEmpty() || subject.isNotBlank()), onClick = {
+                                val count = if (kind == "class") weeks.toIntOrNull() ?: 0 else 1
+                                if (count !in 1..24) {
+                                    context.notice("Choose between 1 and 24 weeks.")
+                                    return@Button
+                                }
+                                val row = runCatching { Entry(title.trim().ifEmpty { "Lecture" },date.toString(),time,
+                                    kind = kind, subject = if (kind.isEmpty()) "" else subject.trim()) }.getOrNull()
                                 if (row == null) context.notice("Choose a date from 2000 to 2099 and a valid title.")
                                 else {
-                                    commit("Saved locally") { it.copy(agenda = it.agenda.merge(Agenda(listOf(row)))) }
+                                    commit("Saved locally") { it.copy(agenda = it.agenda.schedule(row, count)) }
                                     title = ""
                                 }
-                            }) { Text("Add task") }
+                            }) { Text(when (kind) { "class" -> "Add class"; "deadline" -> "Add due"; else -> "Add task" }) }
                         }
                     }
                     if (onDate.isEmpty()) item { Text("Nothing planned for this day.") }
@@ -173,7 +208,7 @@ private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
                             Checkbox(row.done, enabled = enabled, onCheckedChange = {
                                 commit("") { it.copy(agenda = it.agenda.merge(Agenda(listOf(row.toggle())))) }
                             })
-                            Text(row.time + "  " + row.title)
+                            Text(row.time + "  " + row.label)
                         }
                     }
                     item {

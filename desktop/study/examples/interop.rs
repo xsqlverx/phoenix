@@ -19,6 +19,8 @@ fn main() {
         assert_eq!(pc.entries.len(), 3);
         assert!(pc.entries[0].done);
         assert_eq!(pc.entries[1].title, "Offline phone");
+        assert_eq!(pc.entries[1].subject, "Sample");
+        assert_eq!(pc.entries[1].kind, "deadline");
         std::fs::write("return.phx", pc.seal(&key).unwrap()).unwrap();
     }
 }

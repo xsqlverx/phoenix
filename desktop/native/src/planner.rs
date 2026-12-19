@@ -1,6 +1,6 @@
 use crate::store::Study;
 use chrono::{Days, Local, NaiveDate};
-use phoenix_study::{token, Agenda, DataResult, Entry, LIMIT};
+use phoenix_study::{token, Agenda, DataResult, LIMIT};
 use std::{cell::RefCell, fs, io::Read, path::PathBuf};
 use windows::{
     core::{w, HSTRING, PCWSTR, PWSTR},
@@ -81,7 +81,7 @@ impl Planner {
                 if e.done { "[x]" } else { "[  ]" },
                 e.date,
                 e.time,
-                e.title
+                e.label()
             ));
             SendDlgItemMessageW(
                 h,
@@ -92,6 +92,27 @@ impl Planner {
             );
             self.rows.push(i);
         }
+        let current = text(h, 231);
+        SendDlgItemMessageW(h, 231, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
+        let subjects: std::collections::BTreeSet<_> = self
+            .data
+            .agenda
+            .entries
+            .iter()
+            .map(|e| &e.subject)
+            .filter(|s| !s.is_empty())
+            .collect();
+        for name in subjects {
+            let value = HSTRING::from(name.as_str());
+            SendDlgItemMessageW(
+                h,
+                231,
+                CB_ADDSTRING,
+                WPARAM(0),
+                LPARAM(value.as_ptr() as isize),
+            );
+        }
+        set(h, 231, &current);
         set(
             h,
             220,
@@ -119,10 +140,41 @@ impl Planner {
         let mut status = "Saved on this PC.".to_string();
         match id {
             204 => {
-                let task = Entry::new(&text(h, 201), &text(h, 202), &text(h, 203))?;
-                next.agenda.merge(Agenda {
-                    entries: vec![task],
-                })?;
+                let kind = match SendDlgItemMessageW(h, 230, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 {
+                    1 => "class",
+                    2 => "deadline",
+                    _ => "",
+                };
+                let subject = if kind.is_empty() {
+                    String::new()
+                } else {
+                    text(h, 231)
+                };
+                if !kind.is_empty()
+                    && (subject.trim().is_empty() || subject.encode_utf16().count() > 32)
+                {
+                    return Err("Enter an S2 subject up to 32 characters.");
+                }
+                let weeks = if kind == "class" {
+                    text(h, 232).parse::<u32>().unwrap_or(0)
+                } else {
+                    1
+                };
+                let title = text(h, 201);
+                let title = if kind == "class" && title.trim().is_empty() {
+                    "Lecture"
+                } else {
+                    title.trim()
+                };
+                let count = next.agenda.schedule(
+                    title,
+                    &text(h, 202),
+                    &text(h, 203),
+                    kind,
+                    &subject,
+                    weeks,
+                )?;
+                status = format!("Added {count} entries. Repeated classes and deadlines skipped.");
             }
             206..=209 => {
                 let day = NaiveDate::parse_from_str(&text(h, 202), "%Y-%m-%d").unwrap_or(today);
@@ -222,8 +274,7 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             let item = &*(lp.0 as *const DRAWITEMSTRUCT);
             let mut r = item.rcItem;
             let dc = item.hDC;
-            let active =
-                item.itemState.0 & (ODS_SELECTED.0 | ODS_FOCUS.0) != 0;
+            let active = item.itemState.0 & (ODS_SELECTED.0 | ODS_FOCUS.0) != 0;
             let bg = if active {
                 0xb7377b
             } else if matches!(item.CtlID, 204 | 2) {
@@ -257,6 +308,12 @@ unsafe extern "system" fn callback(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                 4,
             );
             let now = Local::now();
+            for option in ["Study task", "S2 class", "Deadline"] {
+                let s = HSTRING::from(option);
+                SendDlgItemMessageW(h, 230, CB_ADDSTRING, WPARAM(0), LPARAM(s.as_ptr() as isize));
+            }
+            SendDlgItemMessageW(h, 230, CB_SETCURSEL, WPARAM(0), LPARAM(0));
+            set(h, 232, "1");
             set(h, 202, &now.format("%Y-%m-%d").to_string());
             set(h, 203, &now.format("%H:%M").to_string());
             SendDlgItemMessageW(h, 201, 0x00c5, WPARAM(80), LPARAM(0));
