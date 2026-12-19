@@ -73,13 +73,15 @@ private val rim = Brush.linearGradient(listOf(Color(0x98ffffff), Color(0x18fffff
 private fun Phoenix() {
     var active by rememberSaveable { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
-        val short = maxHeight < 590.dp
+        val screenWidth = maxWidth
+        val screenHeight = maxHeight
+        val short = screenHeight < 590.dp
         val bottom = if (short) 12.dp else 30.dp
-        val width = minOf(308.dp, maxWidth * if (maxWidth < 350.dp) .86f else .76f)
+        val width = minOf(308.dp, screenWidth * if (screenWidth < 350.dp) .86f else .76f)
         Waves(width, bottom)
         Column(Modifier.fillMaxSize().padding(bottom = bottom + 76.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = maxWidth * .076f)
-                .padding(top = if (short) 10.dp else maxWidth.coerceAtMost(410.dp) * .08f),
+            Row(Modifier.fillMaxWidth().padding(horizontal = screenWidth * .076f)
+                .padding(top = if (short) 10.dp else screenWidth.coerceAtMost(410.dp) * .08f),
                 verticalAlignment = Alignment.CenterVertically) {
                 Glyph("M1 4l12 8 3 8 3-8 12-8-5 10-10 14L6 14zM16 3l3 5-3 7-3-7z",
                     Color(0xffc198ff), true)
@@ -87,9 +89,9 @@ private fun Phoenix() {
                     letterSpacing = 1.8.sp, fontWeight = FontWeight.SemiBold)
                 Caption("Mon · 08:45", Color(0xffc0b9cb))
             }
-            val heading = (maxHeight.value * .059f).coerceIn(32f, 52f)
-            val space = if (short) 16.dp else maxHeight * .06f
-            val gap = (maxHeight * .19f - bottom - 76.dp).coerceAtLeast(0.dp)
+            val heading = (screenHeight.value * .059f).coerceIn(32f, 52f)
+            val space = if (short) 16.dp else screenHeight * .06f
+            val gap = (screenHeight * .19f - bottom - 76.dp).coerceAtLeast(0.dp)
             AnimatedContent(active, Modifier.fillMaxSize(), transitionSpec = {
                 (fadeIn(tween(260), .35f) + slideInHorizontally(tween(260)) {
                     if (targetState > initialState) it / 32 else -it / 32
@@ -99,8 +101,8 @@ private fun Phoenix() {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val available = maxHeight
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                        .heightIn(min = available).padding(horizontal = maxWidth * .06f, vertical = 1.dp)) {
-                        Column(Modifier.padding(start = maxWidth * .016f, top = space)) {
+                        .heightIn(min = available).padding(horizontal = screenWidth * .06f, vertical = 1.dp)) {
+                        Column(Modifier.padding(start = screenWidth * .016f, top = space)) {
                             Text(androidx.compose.ui.text.buildAnnotatedString {
                                 pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xffaca7b4)))
                                 append(page.intro)
