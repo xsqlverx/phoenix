@@ -1,38 +1,14 @@
-use crate::store::Study;
-use chrono::{Days, Local, NaiveDate};
-use phoenix_study::{token, Agenda, DataResult, LIMIT};
-use std::{cell::RefCell, fs, io::Read, path::PathBuf};
+use crate::{link, store::Study};
+use chrono::{Datelike, Days, Local, Months, NaiveDate};
+use phoenix_study::{token, Agenda, DataResult, Entry, LIMIT};
+use std::{fs, io::Read, path::PathBuf};
 use windows::{
-    core::{w, HSTRING, PCWSTR, PWSTR},
+    core::{w, PWSTR},
     Win32::{
         Foundation::*,
-        Graphics::{Dwm::*, Gdi::*},
-        System::LibraryLoader::GetModuleHandleW,
-        UI::{
-            Controls::{
-                CheckDlgButton, Dialogs::*, IsDlgButtonChecked, BST_CHECKED, BST_UNCHECKED,
-                DRAWITEMSTRUCT, ODS_FOCUS, ODS_SELECTED,
-            },
-            WindowsAndMessaging::*,
-        },
+        UI::{Controls::Dialogs::*, WindowsAndMessaging::*},
     },
 };
-
-struct Planner {
-    data: Study,
-    date: Option<NaiveDate>,
-    rows: Vec<usize>,
-}
-thread_local! {static DIALOG:RefCell<Option<Planner>>=const{RefCell::new(None)};}
-
-unsafe fn text(hwnd: HWND, id: i32) -> String {
-    let mut buf = [0; 256];
-    let n = GetDlgItemTextW(hwnd, id, &mut buf);
-    String::from_utf16_lossy(&buf[..n as usize])
-}
-unsafe fn set(hwnd: HWND, id: i32, s: &str) {
-    let _ = SetDlgItemTextW(hwnd, id, &HSTRING::from(s));
-}
 unsafe fn choose(hwnd: HWND, save: bool) -> Option<PathBuf> {
     let mut buf = [0u16; 4096];
     let mut ofn = OPENFILENAMEW {
@@ -64,321 +40,890 @@ unsafe fn choose(hwnd: HWND, save: bool) -> Option<PathBuf> {
         &buf[..buf.iter().position(|b| *b == 0)?],
     )))
 }
-impl Planner {
-    unsafe fn refresh(&mut self, h: HWND) {
-        let date = self.date.map(|d| d.to_string());
-        if let Some(s) = &date {
-            set(h, 202, s);
-        }
-        SendDlgItemMessageW(h, 205, LB_RESETCONTENT, WPARAM(0), LPARAM(0));
-        self.rows.clear();
-        for (i, e) in self.data.agenda.entries.iter().enumerate() {
-            if date.as_ref().is_some_and(|d| *d != e.date) {
-                continue;
-            }
-            let line = HSTRING::from(format!(
-                "{}    {}    {}    {}",
-                if e.done { "[x]" } else { "[  ]" },
-                e.date,
-                e.time,
-                e.label()
-            ));
-            SendDlgItemMessageW(
-                h,
-                205,
-                LB_ADDSTRING,
-                WPARAM(0),
-                LPARAM(line.as_ptr() as isize),
-            );
-            self.rows.push(i);
-        }
-        let current = text(h, 231);
-        SendDlgItemMessageW(h, 231, CB_RESETCONTENT, WPARAM(0), LPARAM(0));
-        let subjects: std::collections::BTreeSet<_> = self
-            .data
-            .agenda
-            .entries
-            .iter()
-            .map(|e| &e.subject)
-            .filter(|s| !s.is_empty())
-            .collect();
-        for name in subjects {
-            let value = HSTRING::from(name.as_str());
-            SendDlgItemMessageW(
-                h,
-                231,
-                CB_ADDSTRING,
-                WPARAM(0),
-                LPARAM(value.as_ptr() as isize),
-            );
-        }
-        set(h, 231, &current);
-        set(
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Action {
+    None,
+    Date(NaiveDate),
+    Week(i32),
+    Month(i32),
+    Scroll(i32),
+    Expand(usize),
+    Done(usize),
+    Edit(usize),
+    Add,
+    Cancel,
+    Field(usize),
+    Kind(usize),
+    Save,
+    Settings,
+    Enable,
+    Reveal,
+    Rotate,
+    Motion,
+    Export,
+    Import,
+    Subject(usize),
+}
+pub struct Tile {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub radius: f32,
+    pub color: u32,
+    pub opacity: f32,
+    pub text: String,
+    pub size: f32,
+    pub fg: u32,
+    pub center: bool,
+    pub action: Action,
+    pub lane: u8,
+}
+pub struct Scene {
+    pub tiles: Vec<Tile>,
+    lane: u8,
+}
+impl Scene {
+    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32, a: f32, action: Action) {
+        self.tiles.push(Tile {
+            x,
+            y,
+            w,
             h,
-            220,
-            &format!(
-                "{}    /    Tasks: {}",
-                self.date
-                    .map(|d| d.format("%A, %d %B %Y").to_string())
-                    .unwrap_or_else(|| "All dates".to_string()),
-                self.rows.len()
-            ),
-        );
-        let _ = CheckDlgButton(
-            h,
-            215,
-            if self.data.motion {
-                BST_CHECKED
-            } else {
-                BST_UNCHECKED
-            },
-        );
+            radius: r,
+            color: c,
+            opacity: a,
+            text: String::new(),
+            size: 0.,
+            fg: 0,
+            center: false,
+            action,
+            lane: self.lane,
+        });
     }
-    unsafe fn action(&mut self, h: HWND, id: usize) -> DataResult<()> {
-        let today = Local::now().date_naive();
-        let mut next = self.data.clone();
-        let mut status = "Saved on this PC.".to_string();
-        match id {
-            204 => {
-                let kind = match SendDlgItemMessageW(h, 230, CB_GETCURSEL, WPARAM(0), LPARAM(0)).0 {
-                    1 => "class",
-                    2 => "deadline",
-                    _ => "",
-                };
-                let subject = if kind.is_empty() {
-                    String::new()
-                } else {
-                    text(h, 231)
-                };
-                if !kind.is_empty()
-                    && (subject.trim().is_empty() || subject.encode_utf16().count() > 32)
-                {
-                    return Err("Enter an S2 subject up to 32 characters.");
-                }
-                let weeks = if kind == "class" {
-                    text(h, 232).parse::<u32>().unwrap_or(0)
-                } else {
-                    1
-                };
-                let title = text(h, 201);
-                let title = if kind == "class" && title.trim().is_empty() {
-                    "Lecture"
-                } else {
-                    title.trim()
-                };
-                let count = next.agenda.schedule(
-                    title,
-                    &text(h, 202),
-                    &text(h, 203),
-                    kind,
-                    &subject,
-                    weeks,
-                )?;
-                status = format!("Added {count} entries. Repeated classes and deadlines skipped.");
-            }
-            206..=209 => {
-                let day = NaiveDate::parse_from_str(&text(h, 202), "%Y-%m-%d").unwrap_or(today);
-                self.date = match id {
-                    206 => day.checked_sub_days(Days::new(1)),
-                    207 => Some(today),
-                    208 => day.checked_add_days(Days::new(1)),
-                    _ => None,
-                };
-                self.refresh(h);
-                return Ok(());
-            }
-            210 => {
-                let row =
-                    SendDlgItemMessageW(h, 205, LB_GETCURSEL, WPARAM(0), LPARAM(0)).0 as usize;
-                let &idx = self.rows.get(row).ok_or("Select a task first.")?;
-                next.agenda.entries[idx].toggle();
-            }
-            211 => {
-                let code = self
-                    .data
-                    .code
-                    .as_bytes()
-                    .chunks(4)
-                    .map(|v| String::from_utf8_lossy(v))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                MessageBoxW(Some(h),&HSTRING::from(format!("{}\n\nEnter this private code on your phone. Import your PC export on Android to confirm the pairing. Never send the code with the file.",code)),w!("Phoenix  /  Pair privately"),MB_OK);
-                return Ok(());
-            }
-            212 => {
-                if let Some(path) = choose(h, true) {
-                    if !path
-                        .extension()
-                        .is_some_and(|s| s.eq_ignore_ascii_case("phx"))
-                    {
-                        return Err("Choose a .phx file.");
-                    }
-                    let bytes = self.data.agenda.seal(&self.data.code)?;
-                    fs::write(path, bytes).map_err(|_| "Could not write the file.")?;
-                    set(
-                        h,
-                        221,
-                        "Encrypted file exported. Transfer it to the phone and import.",
-                    );
-                }
-                return Ok(());
-            }
-            213 => {
-                let Some(path) = choose(h, false) else {
-                    return Ok(());
-                };
-                let mut bytes = Vec::new();
-                fs::File::open(path)
-                    .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
-                    .map_err(|_| "Cannot read this file.")?;
-                let changes = next.agenda.merge(Agenda::open(&bytes, &next.code)?)?;
-                status = format!("Authenticated. {} changes merged.", changes);
-            }
-            214 => {
-                if MessageBoxW(Some(h),w!("Change the pairing code? Earlier exports will need the old code. Your local tasks stay here."),w!("Phoenix"),MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES{return Ok(());}
-                next.code = token();
-                status = "Pair again using the new code and a fresh export.".into();
-            }
-            215 => next.motion = IsDlgButtonChecked(h, 215) != 0,
-            _ => return Ok(()),
+    fn label(&mut self, x: f32, y: f32, w: f32, size: f32, fg: u32, text: impl Into<String>) {
+        self.tiles.push(Tile {
+            x,
+            y: y - size * 0.8,
+            w,
+            h: size * 1.6,
+            radius: 0.,
+            color: 0,
+            opacity: 0.,
+            text: text.into(),
+            size,
+            fg,
+            center: false,
+            action: Action::None,
+            lane: self.lane,
+        });
+    }
+    fn button(&mut self, x: f32, y: f32, w: f32, h: f32, text: &str, action: Action, on: bool) {
+        self.rect(
+            x,
+            y,
+            w,
+            h,
+            h / 2.,
+            if on { 0x6f17e2 } else { 0xc9b6ff },
+            if on { 1. } else { 0.09 },
+            action,
+        );
+        self.label(
+            x,
+            y + h / 2.,
+            w,
+            if text == "+" { 26. } else { 14. },
+            0xf6f1ff,
+            text,
+        );
+        self.tiles.last_mut().unwrap().center = true;
+    }
+    pub fn hit(&self, x: f32, y: f32) -> Action {
+        self.tiles
+            .iter()
+            .rev()
+            .find(|t| {
+                t.action != Action::None && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h
+            })
+            .map(|t| t.action)
+            .unwrap_or(Action::None)
+    }
+}
+const TYPE: [&str; 3] = ["", "class", "deadline"];
+const VIOLET: u32 = 0xc6a4ff;
+const DIM: u32 = 0xc5bad4;
+const WHITE: u32 = 0xfaf8ff;
+struct Editor {
+    original: Option<Entry>,
+    values: [String; 4],
+    kind: usize,
+    focus: usize,
+    replace: bool,
+    high: Option<u16>,
+}
+impl Editor {
+    fn new(row: Option<Entry>) -> Self {
+        let mut e = Self {
+            original: row.clone(),
+            values: [
+                String::new(),
+                String::new(),
+                Local::now().format("%H:%M").to_string(),
+                "1".into(),
+            ],
+            kind: 0,
+            focus: 0,
+            replace: true,
+            high: None,
+        };
+        if let Some(item) = row {
+            e.kind = TYPE.iter().position(|k| *k == item.kind).unwrap_or(0);
+            e.values[0] = item.title;
+            e.values[1] = item.subject;
+            e.values[2] = item.time;
         }
-        next.save()?;
-        self.data = next;
-        if id == 204 {
-            self.date = NaiveDate::parse_from_str(&text(h, 202), "%Y-%m-%d").ok();
-            set(h, 201, "");
-        } else if id == 213 {
-            self.date = None;
+        e
+    }
+    fn apply(&self, day: NaiveDate, next: &mut Study) -> DataResult<()> {
+        let [name, subject, time, weeks] = &self.values;
+        let kind = TYPE[self.kind];
+        let subject = if self.kind == 0 { "" } else { subject.trim() };
+        if self.kind != 0 && (subject.is_empty() || subject.encode_utf16().count() > 32) {
+            return Err("Enter a subject (1–32 characters).");
         }
-        self.refresh(h);
-        set(h, 221, &status);
+        let title = if self.kind == 1 && name.trim().is_empty() {
+            "Lecture"
+        } else {
+            name.trim()
+        };
+        let date = day.to_string();
+        if let Some(old) = &self.original {
+            let mut row = Entry::new(title, &date, time)?;
+            if !next
+                .agenda
+                .entries
+                .iter()
+                .any(|e| e.id == old.id && e.stamp == old.stamp)
+            {
+                return Err("Changed on phone. Reopen this entry.");
+            }
+            row.id = old.id.clone();
+            row.rev = old.rev + 1;
+            row.done = old.done;
+            row.kind = kind.into();
+            row.subject = subject.into();
+            next.agenda.merge(Agenda { entries: vec![row] })?;
+        } else {
+            let n = if self.kind == 1 {
+                weeks.parse().unwrap_or(0)
+            } else {
+                1
+            };
+            if next.agenda.schedule(title, &date, time, kind, subject, n)? == 0 {
+                return Err("Already on your calendar.");
+            }
+        }
         Ok(())
     }
 }
-unsafe extern "system" fn callback(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> isize {
-    match msg {
-        WM_CTLCOLORDLG | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX | WM_CTLCOLORSTATIC
-        | WM_CTLCOLORBTN => {
-            let dc = HDC(wp.0 as _);
-            let bg = if matches!(msg, WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX) {
-                0x271c22
-            } else {
-                0x140f11
-            };
-            SetBkColor(dc, COLORREF(bg));
-            SetTextColor(dc, COLORREF(0xffeff9));
-            SetDCBrushColor(dc, COLORREF(bg));
-            GetStockObject(DC_BRUSH).0 as isize
+pub struct Calendar {
+    pub day: NaiveDate,
+    offset: usize,
+    expanded: Option<usize>,
+    editor: Option<Editor>,
+    pub settings: bool,
+    reveal: bool,
+    note: String,
+    pub direction: f32,
+    pub changed: f32,
+    pub scene: Scene,
+}
+impl Default for Calendar {
+    fn default() -> Self {
+        Self {
+            day: Local::now().date_naive(),
+            offset: 0,
+            expanded: None,
+            editor: None,
+            settings: false,
+            reveal: false,
+            note: String::new(),
+            direction: 1.,
+            changed: -1.,
+            scene: Scene {
+                tiles: vec![],
+                lane: 0,
+            },
         }
-        WM_DRAWITEM if lp.0 != 0 => {
-            let item = &*(lp.0 as *const DRAWITEMSTRUCT);
-            let mut r = item.rcItem;
-            let dc = item.hDC;
-            let active = item.itemState.0 & (ODS_SELECTED.0 | ODS_FOCUS.0) != 0;
-            let bg = if active {
-                0xb7377b
-            } else if matches!(item.CtlID, 204 | 2) {
-                0xe2176f
-            } else {
-                0x493045
-            };
-            let old = SelectObject(dc, GetStockObject(DC_BRUSH));
-            let pen = SelectObject(dc, GetStockObject(NULL_PEN));
-            SetDCBrushColor(dc, COLORREF(bg));
-            let _ = RoundRect(dc, r.left, r.top, r.right, r.bottom, 18, 18);
-            SelectObject(dc, old);
-            SelectObject(dc, pen);
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, COLORREF(0xffffff));
-            let mut label = [0u16; 128];
-            let count = GetWindowTextW(item.hwndItem, &mut label) as usize;
-            DrawTextW(
-                dc,
-                &mut label[..count],
-                &mut r,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
-            1
+    }
+}
+impl Calendar {
+    pub fn editing(&self) -> bool {
+        self.editor.is_some()
+    }
+    pub fn reset(&mut self) {
+        self.editor = None;
+        self.settings = false;
+        self.reveal = false;
+        self.note.clear();
+        self.expanded = None;
+        self.offset = 0;
+    }
+    pub fn select(&mut self, day: NaiveDate) {
+        if (2000..=2099).contains(&day.year()) {
+            self.direction = if day < self.day { -1. } else { 1. };
+            self.day = day;
+            self.offset = 0;
+            self.expanded = None;
         }
-        WM_INITDIALOG => {
-            let _ = DwmSetWindowAttribute(
-                h,
-                DWMWA_USE_IMMERSIVE_DARK_MODE,
-                (&1i32 as *const i32).cast(),
-                4,
-            );
-            let now = Local::now();
-            for option in ["Study task", "S2 class", "Deadline"] {
-                let s = HSTRING::from(option);
-                SendDlgItemMessageW(h, 230, CB_ADDSTRING, WPARAM(0), LPARAM(s.as_ptr() as isize));
+    }
+    pub fn character(&mut self, key: u16) {
+        if let Some(ed) = self.editor.as_mut() {
+            let f = ed.focus;
+            let value = &mut ed.values[f];
+            if key == 9 {
+                ed.focus = if ed.kind == 0 {
+                    if f == 0 {
+                        2
+                    } else {
+                        0
+                    }
+                } else {
+                    (f + 1)
+                        % if ed.kind == 1 && ed.original.is_none() {
+                            4
+                        } else {
+                            3
+                        }
+                };
+                ed.replace = true;
+                return;
             }
-            SendDlgItemMessageW(h, 230, CB_SETCURSEL, WPARAM(0), LPARAM(0));
-            set(h, 232, "1");
-            set(h, 202, &now.format("%Y-%m-%d").to_string());
-            set(h, 203, &now.format("%H:%M").to_string());
-            SendDlgItemMessageW(h, 201, 0x00c5, WPARAM(80), LPARAM(0));
-            DIALOG.with(|d| {
-                if let Some(p) = d.borrow_mut().as_mut() {
-                    p.refresh(h);
+            if key == 1 {
+                ed.replace = true;
+                return;
+            }
+            if key == 8 {
+                if ed.replace {
+                    value.clear();
+                } else {
+                    value.pop();
                 }
-            });
-            1
-        }
-        WM_CLOSE => {
-            let _ = EndDialog(h, 0);
-            1
-        }
-        WM_COMMAND => {
-            let id = wp.0 & 0xffff;
-            if id == 2 {
-                let _ = EndDialog(h, 0);
-                return 1;
+                ed.replace = false;
+                return;
             }
-            let cmd = if id == 205 && wp.0 >> 16 == 2 {
-                210
-            } else if wp.0 >> 16 == 0 {
-                id
-            } else {
-                return 0;
+            if key < 32 {
+                return;
+            }
+            if (0xd800..=0xdbff).contains(&key) {
+                ed.high = Some(key);
+                return;
+            }
+            let Some(c) = char::decode_utf16(ed.high.take().into_iter().chain([key]))
+                .next()
+                .and_then(Result::ok)
+            else {
+                return;
             };
-            DIALOG.with(|d| {
-                // Dialog commands may pump nested window messages.
-                if let Ok(mut slot) = d.try_borrow_mut() {
-                    if let Some(p) = slot.as_mut() {
-                        if let Err(e) = p.action(h, cmd) {
-                            set(h, 221, e);
+            if (f >= 2 && !c.is_ascii_digit() && !(f == 2 && c == ':')) || c.is_control() {
+                return;
+            }
+            if ed.replace {
+                value.clear();
+                ed.replace = false;
+            }
+            if f == 2 && value.len() == 2 && c != ':' {
+                value.push(':');
+            }
+            if value.encode_utf16().count() + c.len_utf16() <= [80, 32, 5, 2][f] {
+                value.push(c);
+            }
+        }
+    }
+    pub fn act(&mut self, action: Action, study: &mut Study) -> DataResult<()> {
+        use Action::*;
+        self.note.clear();
+        self.direction = 0.;
+        match action {
+            Date(day) => self.select(day),
+            Week(i) => self.select(self.day + chrono::Duration::days(i as i64 * 7)),
+            Month(i) => {
+                let day = self.day.with_day(1).unwrap();
+                self.select(if i > 0 {
+                    day + Months::new(1)
+                } else {
+                    day - Months::new(1)
+                });
+            }
+            Scroll(i) => {
+                self.offset = self.offset.saturating_add_signed(i as isize);
+                self.expanded = Option::None;
+            }
+            Expand(i) => {
+                self.expanded = if self.expanded == Some(i) {
+                    Option::None
+                } else {
+                    Some(i)
+                }
+            }
+            Done(i) => {
+                let mut next = study.clone();
+                let row = next
+                    .agenda
+                    .entries
+                    .get_mut(i)
+                    .ok_or("Please select again")?;
+                row.toggle();
+                next.save()?;
+                *study = next;
+            }
+            Edit(i) => {
+                if let Some(row) = study.agenda.entries.get(i) {
+                    self.editor = Some(Editor::new(Some(row.clone())));
+                    self.settings = false;
+                }
+            }
+            Add => {
+                self.editor = Some(Editor::new(Option::None));
+                self.settings = false;
+            }
+            Cancel => {
+                self.editor = Option::None;
+                self.settings = false;
+                self.reveal = false;
+            }
+            Field(i) => {
+                if let Some(ed) = &mut self.editor {
+                    ed.focus = i;
+                    ed.replace = true;
+                }
+            }
+            Kind(i) => {
+                if let Some(ed) = &mut self.editor {
+                    ed.kind = i;
+                    ed.focus = 0;
+                    ed.replace = true;
+                }
+            }
+            Subject(i) => {
+                if let Some(ed) = &mut self.editor {
+                    if let Some(e) = study.agenda.entries.get(i) {
+                        ed.values[1] = e.subject.clone();
+                    }
+                }
+            }
+            Save => {
+                if let Some(ed) = &self.editor {
+                    let mut next = study.clone();
+                    ed.apply(self.day, &mut next)?;
+                    next.save()?;
+                    *study = next;
+                    self.editor = Option::None;
+                    self.offset = 0;
+                    self.expanded = Option::None;
+                }
+            }
+            Settings => {
+                self.settings = !self.settings;
+                self.editor = Option::None;
+                self.reveal = false;
+            }
+            Enable => {
+                let mut next = study.clone();
+                next.online = !next.online;
+                next.save()?;
+                *study = next;
+                link::enable(study.online);
+            }
+            Reveal => self.reveal = !self.reveal,
+            Motion => {
+                let mut next = study.clone();
+                next.motion = !next.motion;
+                next.save()?;
+                *study = next;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    pub fn feedback(&mut self, msg: &str) {
+        self.note = msg.into();
+    }
+    pub unsafe fn external(hwnd: HWND, action: Action, study: &mut Study) -> DataResult<String> {
+        match action{
+ Action::Export=>{
+ if let Some(path)=choose(hwnd,true){
+ if !path.extension().is_some_and(|s|s.eq_ignore_ascii_case("phx")){return Err("Choose a .phx file.");}
+ fs::write(path,study.agenda.seal(&study.code)?).map_err(|_|"Export failed.")?;
+ return Ok("Encrypted backup saved.".into());
+ }}
+ Action::Import=>{
+ if let Some(path)=choose(hwnd,false){
+ let mut bytes=Vec::new();
+ fs::File::open(path).and_then(|f|f.take(LIMIT as u64+1).read_to_end(&mut bytes)).map_err(|_|"Cannot open file.")?;
+ let n=study.agenda.merge(Agenda::open(&bytes,&study.code)?)?;
+ study.save()?;
+ return Ok(format!("Changes merged: {n}"));
+ }}
+ Action::Rotate=>{
+ if MessageBoxW(Some(hwnd),w!("Revoke the paired phone and change the private code? Earlier backups require the old code."),w!("Phoenix"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES{
+ study.code=token();study.phone.clear();study.online=false;study.save()?;link::enable(false);
+ return Ok("Pairing reset. Sync is off.".into());
+ }}
+ _=>{}
+ }
+        Ok(String::new())
+    }
+}
+impl Calendar {
+    pub fn layout(&mut self, w: f32, h: f32, study: &Study) {
+        use Action::*;
+        let mut s = Scene {
+            tiles: vec![],
+            lane: 0,
+        };
+        let left = w * 0.065;
+        let split = w * 0.57;
+        let right = w - left;
+        let side = split + 32.;
+        let sw = right - side;
+        let end = split - 27.;
+        let width = end - left;
+        let today = Local::now().date_naive();
+        let now = Local::now().format("%H:%M").to_string();
+        let items = &study.agenda.entries;
+        let rows: Vec<_> = items
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.date == self.day.to_string())
+            .collect();
+        self.offset = self.offset.min(rows.len().saturating_sub(1));
+        s.rect(0., 69., w, h - 171., 0., 0x040306, 0.80, None);
+        s.rect(split, 84., 1., h - 207., 0., 0xffffff, 0.13, None);
+        s.label(
+            left,
+            104.,
+            width - 97.,
+            32.,
+            WHITE,
+            self.day.format("%B %-d").to_string(),
+        );
+        s.button(end - 88., 85., 38., 36., "‹", Week(-1), false);
+        s.button(end - 42., 85., 38., 36., "›", Week(1), false);
+        s.lane = 1;
+        let monday = self.day - Days::new(self.day.weekday().num_days_from_monday() as u64);
+        let cell = width / 7.;
+        for i in 0..7 {
+            let day = monday + Days::new(i);
+            let x = left + i as f32 * cell;
+            let selected = day == self.day;
+            s.rect(
+                x + 2.,
+                134.,
+                cell - 4.,
+                59.,
+                19.,
+                if selected { 0x6f17e2 } else { 0xffffff },
+                if selected { 1. } else { 0.025 },
+                Date(day),
+            );
+            s.label(
+                x,
+                149.,
+                cell,
+                10.,
+                if selected { WHITE } else { DIM },
+                day.format("%a").to_string().to_uppercase(),
+            );
+            s.tiles.last_mut().unwrap().center = true;
+            s.label(
+                x,
+                174.,
+                cell,
+                18.,
+                if day == today && !selected {
+                    VIOLET
+                } else {
+                    WHITE
+                },
+                day.day().to_string(),
+            );
+            s.tiles.last_mut().unwrap().center = true;
+        }
+        s.lane = 0;
+        s.label(
+            left,
+            216.,
+            width - 180.,
+            12.,
+            DIM,
+            format!("{} REMAINING", rows.iter().filter(|(_, e)| !e.done).count()),
+        );
+        s.button(end - 161., 201., 72., 30., "Today", Date(today), false);
+        s.button(end - 81., 201., 35., 30., "↑", Scroll(-1), false);
+        s.button(end - 40., 201., 35., 30., "↓", Scroll(1), false);
+        let mut y = 241.;
+        let mut marked = self.day != today;
+        for (i, e) in rows.iter().skip(self.offset).copied() {
+            if !marked && e.time >= now {
+                s.label(left, y + 7., 92., 11., VIOLET, format!("{now} · NOW"));
+                s.rect(
+                    left + 86.,
+                    y + 7.,
+                    width - 86.,
+                    1.,
+                    0.,
+                    0x9955ec,
+                    0.85,
+                    None,
+                );
+                y += 22.;
+                marked = true;
+            }
+            if y + 58. > h - 105. {
+                break;
+            }
+            let expanded = self.expanded == Some(i);
+            let tint = match e.kind.as_str() {
+                "deadline" => 0xffab97,
+                "class" => 0xb998ff,
+                _ => 0x74dfc5,
+            };
+            let x = left + 59.;
+            let row_h = if expanded { 99. } else { 58. };
+            s.label(left, y + 29., 57., 13., DIM, &e.time);
+            s.lane = 1;
+            s.rect(
+                x,
+                y,
+                end - x,
+                row_h,
+                17.,
+                tint,
+                if e.done { 0.06 } else { 0.15 },
+                Expand(i),
+            );
+            s.rect(x, y + 15., 3., 28., 1.5, tint, 0.95, None);
+            let prefix = if e.kind.is_empty() {
+                "TASK".into()
+            } else {
+                format!("{}   /   {}", e.kind.to_uppercase(), e.subject)
+            };
+            s.label(x + 15., y + 16., end - x - 72., 11., tint, prefix);
+            s.label(
+                x + 15.,
+                y + 37.,
+                end - x - 72.,
+                16.,
+                if e.done { DIM } else { WHITE },
+                &e.title,
+            );
+            s.lane = 3;
+            s.button(
+                end - 42.,
+                y + 13.,
+                32.,
+                32.,
+                if e.done { "✓" } else { "○" },
+                Done(i),
+                e.done,
+            );
+            if expanded {
+                s.lane = 2;
+                s.button(x + 13., y + 56., 115., 31., "Edit session", Edit(i), false);
+                s.label(
+                    x + 145.,
+                    y + 71.,
+                    (end - x - 154.).max(1.),
+                    12.,
+                    DIM,
+                    e.date.clone(),
+                );
+            }
+            s.lane = 0;
+            y += row_h + 9.;
+        }
+        if !marked && y + 19. < h - 105. {
+            s.label(left, y + 7., 92., 11., VIOLET, format!("{now} · NOW"));
+            s.rect(
+                left + 86.,
+                y + 7.,
+                width - 86.,
+                1.,
+                0.,
+                0x9955ec,
+                0.85,
+                None,
+            );
+            y += 29.;
+        }
+        if rows.is_empty() {
+            s.label(left, y + 26., width, 20., DIM, "Nothing scheduled");
+            s.button(left, y + 50., 158., 38., "Add a session  +", Add, false);
+        }
+        if let Some(ed) = &self.editor {
+            s.lane = 2;
+            s.label(
+                side,
+                96.,
+                sw - 42.,
+                21.,
+                WHITE,
+                if ed.original.is_some() {
+                    "Edit session"
+                } else {
+                    "New session"
+                },
+            );
+            s.button(right - 32., 80., 32., 32., "×", Cancel, false);
+            for (i, k) in ["Task", "Class", "Deadline"].iter().enumerate() {
+                let cw = sw / 3.;
+                s.button(
+                    side + i as f32 * cw,
+                    125.,
+                    cw - 4.,
+                    34.,
+                    k,
+                    Kind(i),
+                    ed.kind == i,
+                );
+            }
+            let field = |s: &mut Scene, i: usize, x: f32, y: f32, ww: f32, name: &str| {
+                let focused = ed.focus == i;
+                s.label(x, y, ww, 11., if focused { VIOLET } else { DIM }, name);
+                s.rect(
+                    x,
+                    y + 13.,
+                    ww,
+                    37.,
+                    12.,
+                    if focused { 0x9b57fa } else { 0xffffff },
+                    if focused { 0.27 } else { 0.07 },
+                    Field(i),
+                );
+                let v = &ed.values[i];
+                let shown = if focused && !ed.replace {
+                    let count = ((ww - 32.) / 9.) as usize;
+                    format!(
+                        "{}│",
+                        v.chars()
+                            .skip(v.chars().count().saturating_sub(count))
+                            .collect::<String>()
+                    )
+                } else {
+                    v.clone()
+                };
+                s.label(x + 10., y + 31., ww - 17., 15., WHITE, shown);
+            };
+            field(&mut s, 0, side, 179., sw, "SESSION TITLE");
+            if ed.kind != 0 {
+                field(&mut s, 1, side, 248., sw, "S2 SUBJECT");
+                let mut subjects = std::collections::BTreeSet::new();
+                let mut j = 0;
+                for (idx, e) in items.iter().enumerate() {
+                    if !e.subject.is_empty() && subjects.insert(&e.subject) {
+                        s.button(
+                            side + j as f32 * sw / 3.,
+                            303.,
+                            sw / 3. - 4.,
+                            26.,
+                            &e.subject,
+                            Subject(idx),
+                            false,
+                        );
+                        j += 1;
+                        if j == 3 {
+                            break;
                         }
                     }
                 }
-            });
-            1
+            }
+            field(&mut s, 2, side, 346., sw * 0.47, "TIME  /  24H");
+            if ed.kind == 1 && ed.original.is_none() {
+                field(
+                    &mut s,
+                    3,
+                    side + sw * 0.51,
+                    346.,
+                    sw * 0.49,
+                    "WEEKS  /  1–24",
+                );
+            }
+            s.button(
+                side,
+                409.,
+                sw,
+                39.,
+                &format!("Save  ·  {}", self.day.format("%e %b")),
+                Save,
+                true,
+            );
+        } else if self.settings {
+            s.lane = 2;
+            s.label(side, 94., sw - 38., 21., WHITE, "Devices");
+            s.button(right - 32., 78., 32., 32., "×", Cancel, false);
+            s.button(
+                side,
+                126.,
+                sw,
+                37.,
+                if study.online {
+                    "Turn off Tailscale sync"
+                } else {
+                    "Enable Tailscale sync"
+                },
+                Enable,
+                study.online,
+            );
+            s.label(side, 184., sw, 13., VIOLET, link::status());
+            s.label(
+                side,
+                210.,
+                sw,
+                13.,
+                DIM,
+                if study.phone.is_empty() {
+                    "Pair once on Android → Devices".into()
+                } else {
+                    format!("Phone   {}", study.phone)
+                },
+            );
+            s.button(
+                side,
+                228.,
+                sw,
+                32.,
+                if self.reveal {
+                    "Hide private code"
+                } else {
+                    "Show private code"
+                },
+                Reveal,
+                false,
+            );
+            if self.reveal {
+                s.label(side, 278., sw, 14., WHITE, &study.code[..16]);
+                s.label(side, 297., sw, 14., WHITE, &study.code[16..]);
+            }
+            s.button(side, 315., sw, 32., "Revoke & change code", Rotate, false);
+            s.button(
+                side,
+                358.,
+                sw,
+                32.,
+                if study.motion {
+                    "Waves  ·  On"
+                } else {
+                    "Waves  ·  Off"
+                },
+                Motion,
+                false,
+            );
+            s.button(side, 403., sw / 2. - 4., 34., "Backup", Export, false);
+            s.button(
+                side + sw / 2. + 4.,
+                403.,
+                sw / 2. - 4.,
+                34.,
+                "Restore",
+                Import,
+                false,
+            );
+        } else {
+            let first = self.day.with_day(1).unwrap();
+            let offset = first.weekday().num_days_from_monday();
+            s.button(side, 85., 35., 34., "‹", Month(-1), false);
+            s.label(
+                side + 37.,
+                102.,
+                sw - 74.,
+                17.,
+                WHITE,
+                first.format("%B %Y").to_string(),
+            );
+            s.tiles.last_mut().unwrap().center = true;
+            s.button(right - 35., 85., 35., 34., "›", Month(1), false);
+            let unit = sw / 7.;
+            for (i, name) in "MTWTFSS".chars().enumerate() {
+                s.label(
+                    side + i as f32 * unit,
+                    143.,
+                    unit,
+                    11.,
+                    DIM,
+                    name.to_string(),
+                );
+                s.tiles.last_mut().unwrap().center = true;
+            }
+            for i in 0..31u32 {
+                let d = first + Days::new(i as u64);
+                if d.month() != first.month() {
+                    break;
+                }
+                let xx = side + ((i + offset) % 7) as f32 * unit;
+                let yy = 155. + ((i + offset) / 7) as f32 * 31.;
+                s.rect(
+                    xx + 1.,
+                    yy,
+                    unit - 2.,
+                    30.,
+                    14.,
+                    0x6f17e2,
+                    if d == self.day { 1. } else { 0. },
+                    Date(d),
+                );
+                s.label(
+                    xx,
+                    yy + 15.,
+                    unit,
+                    14.,
+                    if d == today { VIOLET } else { WHITE },
+                    d.day().to_string(),
+                );
+                s.tiles.last_mut().unwrap().center = true;
+            }
+            s.label(side, 359., sw, 17., WHITE, "Coming up");
+            let mut pos = 386.;
+            for e in items
+                .iter()
+                .filter(|e| !e.done && e.date > self.day.to_string())
+                .take(3)
+            {
+                if pos + 34. > h - 104. {
+                    break;
+                }
+                if let Ok(d) = NaiveDate::parse_from_str(&e.date, "%Y-%m-%d") {
+                    s.rect(side, pos - 9., sw, 41., 0., 0, 0., Date(d));
+                    s.label(
+                        side,
+                        pos,
+                        sw,
+                        11.,
+                        VIOLET,
+                        format!("{}  ·  {}", d.format("%a %e %b"), e.time),
+                    );
+                    s.label(side, pos + 19., sw, 14., WHITE, &e.title);
+                    pos += 46.;
+                }
+            }
         }
-        _ => 0,
+        s.lane = 0;
+        if !self.note.is_empty() {
+            s.label(side, 463., sw, 12., 0xffbcaa, &self.note);
+        }
+        if self.editor.is_none() {
+            s.button(right - 54., h - 89., 54., 54., "+", Add, true);
+        }
+        self.scene = s;
     }
 }
-pub unsafe fn open(parent: HWND, study: Study) -> Study {
-    DIALOG.with(|d| {
-        *d.borrow_mut() = Some(Planner {
-            data: study,
-            date: None,
-            rows: Vec::new(),
-        })
-    });
-    let instance = GetModuleHandleW(None).ok().map(|v| HINSTANCE(v.0));
-    if DialogBoxParamW(
-        instance,
-        PCWSTR(101usize as *const u16),
-        Some(parent),
-        Some(callback),
-        LPARAM(0),
-    ) == -1
-    {
-        MessageBoxW(
-            Some(parent),
-            w!("The study planner could not open."),
-            w!("Phoenix"),
-            MB_OK,
-        );
+impl Calendar {
+    pub fn synced(&mut self) {
+        self.expanded = None;
     }
-    DIALOG.with(|d| d.borrow_mut().take().unwrap().data)
+    pub fn hide_code(&mut self) {
+        self.reveal = false;
+    }
 }

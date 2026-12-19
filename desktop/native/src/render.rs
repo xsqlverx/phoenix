@@ -165,6 +165,8 @@ fn curve(x: f32, y: f32, x2: f32, y2: f32, x3: f32, y3: f32) -> D2D1_BEZIER_SEGM
     }
 }
 pub struct Renderer {
+    dw: IDWriteFactory,
+    calendar_labels: std::cell::RefCell<Vec<Option<IDWriteTextLayout>>>,
     f: ID2D1Factory,
     rt: ID2D1RenderTarget,
     ink: ID2D1SolidColorBrush,
@@ -362,7 +364,8 @@ impl Renderer {
             add(&p[1], 20., 3, true)?;
             add(&p[1], 22., 3, true)?;
         }
-        add("Plan  +", 14., 4, true)?;
+        add("Calendar", 14., 4, true)?;
+        add("Sync", 14., 4, true)?;
         let logo = f.CreatePathGeometry()?;
         let sink = logo.Open()?;
         let x = w * 0.065;
@@ -381,6 +384,8 @@ impl Renderer {
         sink.EndFigure(D2D1_FIGURE_END_CLOSED);
         sink.Close()?;
         Ok(Self {
+            dw,
+            calendar_labels: Default::default(),
             f,
             rt,
             ink,
@@ -465,7 +470,83 @@ impl Renderer {
         }
         Ok(())
     }
-    pub unsafe fn draw(&self, t: f32, active: usize, lens: f32, u: f32) -> Result<()> {
+    pub fn clear_labels(&self) {
+        self.calendar_labels.borrow_mut().clear();
+    }
+    unsafe fn draw_calendar(&self, cal: &crate::planner::Calendar, progress: f32) -> Result<()> {
+        let mut cache = self.calendar_labels.borrow_mut();
+        let remaining = (1. - progress).powi(3);
+        for (i, t) in cal.scene.tiles.iter().enumerate() {
+            let x = t.x
+                + if t.lane == 1 {
+                    cal.direction * remaining * 24.
+                } else if t.lane == 2 {
+                    remaining * 13.
+                } else {
+                    0.
+                };
+            let y = t.y + if t.lane == 3 { remaining * 3. } else { 0. };
+            let alpha = if t.lane == 0 {
+                1.
+            } else {
+                1. - remaining * 0.52
+            };
+            if t.opacity > 0. {
+                self.ink.SetColor(&rgba(t.color, t.opacity * alpha));
+                self.rt
+                    .FillRoundedRectangle(&round(x, y, t.w, t.h, t.radius), &self.ink);
+            }
+            if t.text.is_empty() {
+                continue;
+            }
+            if cache.len() <= i {
+                cache.resize(i + 1, None);
+            }
+            if cache[i].is_none() {
+                let fmt = self.dw.CreateTextFormat(
+                    w!("Segoe UI"),
+                    None,
+                    if t.size > 25. {
+                        DWRITE_FONT_WEIGHT_LIGHT
+                    } else {
+                        DWRITE_FONT_WEIGHT_NORMAL
+                    },
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    t.size,
+                    w!("en-US"),
+                )?;
+                fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
+                fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                if t.center {
+                    fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+                }
+                cache[i] = Some(self.dw.CreateTextLayout(
+                    &t.text.encode_utf16().collect::<Vec<_>>(),
+                    &fmt,
+                    t.w,
+                    t.h,
+                )?);
+            }
+            self.ink.SetColor(&rgba(t.fg, alpha));
+            self.rt.DrawTextLayout(
+                pt(x, y),
+                cache[i].as_ref().unwrap(),
+                &self.ink,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            );
+        }
+        Ok(())
+    }
+    pub unsafe fn draw(
+        &self,
+        t: f32,
+        active: usize,
+        lens: f32,
+        u: f32,
+        calendar: &crate::planner::Calendar,
+        animation: f32,
+    ) -> Result<()> {
         let (w, h) = (self.w, self.h);
         let rt = &self.rt;
         let ink = &self.ink;
@@ -495,23 +576,32 @@ impl Renderer {
         ink.SetColor(&rgba(0xddc6ff, 0.35));
         rt.DrawRoundedRectangle(&plan, ink, 1., None);
         label(42, w - x - 203., 42., 0xddc6ff, 1.);
-        let n = 2 + 10 * active;
-        let y = h * 0.24;
-        let shift = 12. * (1. - u).powi(3);
-        let alpha = 1. - 0.65 * (1. - u).powi(3);
-        label(n, x + shift, y, 0xaca7b4, alpha);
-        label(n + 1, x + shift, y + 51., 0xfaf8ff, alpha);
-        label(n + 2, x + shift, y + 106., 0xcdc6d9, alpha);
-        let (cx, top) = (w - x - 308. + shift, h * 0.54);
-        let card = round(cx, top, 308., 130., 24.);
-        ink.SetColor(&rgba(0x191020, 0.86 * alpha));
-        rt.FillRoundedRectangle(&card, ink);
-        ink.SetColor(&rgba(0xffffff, 0.22 * alpha));
-        rt.DrawRoundedRectangle(&card, ink, 1., None);
-        label(n + 3, cx + 22., top + 29., 0xddc6ff, alpha);
-        label(n + 4, cx + 234., top + 29., 0xddc6ff, alpha);
-        label(n + 5, cx + 22., top + 65., 0xfaf8ff, alpha);
-        label(n + 6, cx + 22., top + 99., 0xcdc6d9, alpha);
+        let sync = round(w - x - 291., 25., 76., 34., 17.);
+        ink.SetColor(&rgba(0xc7a5ff, 0.09));
+        rt.FillRoundedRectangle(&sync, ink);
+        label(43, w - x - 297., 42., 0xddc6ff, 1.);
+        let mut panel = Ok(());
+        if active == 1 {
+            panel = self.draw_calendar(calendar, animation.min(u));
+        } else {
+            let n = 2 + 10 * active;
+            let y = h * 0.24;
+            let shift = 12. * (1. - u).powi(3);
+            let alpha = 1. - 0.65 * (1. - u).powi(3);
+            label(n, x + shift, y, 0xaca7b4, alpha);
+            label(n + 1, x + shift, y + 51., 0xfaf8ff, alpha);
+            label(n + 2, x + shift, y + 106., 0xcdc6d9, alpha);
+            let (cx, top) = (w - x - 308. + shift, h * 0.54);
+            let card = round(cx, top, 308., 130., 24.);
+            ink.SetColor(&rgba(0x191020, 0.86 * alpha));
+            rt.FillRoundedRectangle(&card, ink);
+            ink.SetColor(&rgba(0xffffff, 0.22 * alpha));
+            rt.DrawRoundedRectangle(&card, ink, 1., None);
+            label(n + 3, cx + 22., top + 29., 0xddc6ff, alpha);
+            label(n + 4, cx + 234., top + 29., 0xddc6ff, alpha);
+            label(n + 5, cx + 22., top + 65., 0xfaf8ff, alpha);
+            label(n + 6, cx + 22., top + 99., 0xcdc6d9, alpha);
+        }
         let (m, c) = (w / 2., h - 63.);
         let dock = round(m - 181., c - 34., 362., 68., 34.);
         rt.FillRoundedRectangle(&dock, &self.glass);
@@ -542,6 +632,7 @@ impl Renderer {
             label(9 + i * 10, left, c + 15., color, 1.);
         }
         rt.EndDraw(None, None)?;
+        panel?;
         result
     }
 }

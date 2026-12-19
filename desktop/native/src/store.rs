@@ -14,6 +14,10 @@ pub struct Study {
     pub agenda: Agenda,
     pub code: String,
     pub motion: bool,
+    #[serde(default)]
+    pub online: bool,
+    #[serde(default)]
+    pub phone: String,
 }
 impl Default for Study {
     fn default() -> Self {
@@ -21,6 +25,8 @@ impl Default for Study {
             agenda: Agenda::default(),
             code: token(),
             motion: true,
+            online: false,
+            phone: String::new(),
         }
     }
 }

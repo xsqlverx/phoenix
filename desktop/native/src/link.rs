@@ -1,0 +1,195 @@
+//! Private IPv4 transport. Only the window thread can commit an authenticated merge.
+use crate::store::Study;
+use phoenix_study::{token, Agenda, LIMIT};
+use std::{
+    io::{Read, Write},
+    net::{IpAddr, Ipv4Addr, TcpListener, TcpStream},
+    os::windows::process::CommandExt,
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::{sync_channel, SyncSender},
+        Mutex,
+    },
+    thread,
+    time::{Duration, Instant},
+};
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    UI::WindowsAndMessaging::{PostMessageW, WM_APP},
+};
+
+pub const MESSAGE: u32 = WM_APP + 9;
+const PORT: u16 = 47163;
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static STATUS: Mutex<String> = Mutex::new(String::new());
+static ADDRESS: Mutex<Option<Ipv4Addr>> = Mutex::new(None);
+static WORKER: Mutex<Option<thread::Thread>> = Mutex::new(None);
+struct Incoming {
+    peer: String,
+    challenge: String,
+    body: Vec<u8>,
+    tx: SyncSender<Vec<u8>>,
+}
+static PENDING: Mutex<Option<Incoming>> = Mutex::new(None);
+
+pub fn status() -> String {
+    STATUS.lock().unwrap().clone()
+}
+fn set(s: &str) {
+    *STATUS.lock().unwrap() = s.to_string();
+}
+fn tail(ip: Ipv4Addr) -> bool {
+    let b = ip.octets();
+    b[0] == 100 && (64..128).contains(&b[1])
+}
+fn address() -> Option<Ipv4Addr> {
+    let cli = std::path::PathBuf::from(std::env::var_os("ProgramFiles")?)
+        .join("Tailscale")
+        .join("tailscale.exe");
+    let result = Command::new(cli)
+        .args(["ip", "-4"])
+        .creation_flags(0x08000000)
+        .output()
+        .ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    let ip = std::str::from_utf8(&result.stdout)
+        .ok()?
+        .trim()
+        .parse()
+        .ok()?;
+    tail(ip).then_some(ip)
+}
+pub fn enable(on: bool) {
+    ENABLED.store(on, Ordering::Release);
+    if !on {
+        set("Sync off");
+        let addr = *ADDRESS.lock().unwrap();
+        if let Some(ip) = addr {
+            let _ = TcpStream::connect_timeout(&(ip, PORT).into(), Duration::from_millis(100));
+        }
+    } else {
+        set("Connecting to Tailscale…");
+        if let Some(worker) = WORKER.lock().unwrap().as_ref() {
+            worker.unpark();
+        }
+    }
+}
+pub fn start(hwnd: HWND, on: bool) {
+    let raw = hwnd.0 as usize;
+    enable(on);
+    let task = thread::spawn(move || loop {
+        if !ENABLED.load(Ordering::Acquire) {
+            thread::park();
+            continue;
+        }
+        let Some(ip) = address() else {
+            set("Waiting for Tailscale");
+            thread::sleep(Duration::from_secs(8));
+            continue;
+        };
+        let Ok(server) = TcpListener::bind((ip, PORT)) else {
+            set("Cannot listen on Tailscale");
+            thread::sleep(Duration::from_secs(8));
+            continue;
+        };
+        *ADDRESS.lock().unwrap() = Some(ip);
+        set(&format!("PC  {ip}"));
+        while ENABLED.load(Ordering::Acquire) {
+            let Ok((mut socket, peer)) = server.accept() else {
+                break;
+            };
+            if !ENABLED.load(Ordering::Acquire) {
+                break;
+            }
+            let IpAddr::V4(remote) = peer.ip() else {
+                continue;
+            };
+            if !tail(remote) || remote == ip {
+                continue;
+            }
+            if exchange(raw, &mut socket, remote.to_string()).is_some() {
+                set(&format!(
+                    "PC  {ip}   ·   Synced {}",
+                    chrono::Local::now().format("%H:%M")
+                ));
+            }
+        }
+        *ADDRESS.lock().unwrap() = None;
+    });
+    *WORKER.lock().unwrap() = Some(task.thread().clone());
+}
+fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
+    s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    s.set_write_timeout(Some(Duration::from_secs(5))).ok()?;
+    let challenge = token();
+    s.write_all(challenge.as_bytes()).ok()?;
+    let mut header = [0; 4];
+    s.read_exact(&mut header).ok()?;
+    let len = u32::from_be_bytes(header) as usize;
+    if !(28..=LIMIT).contains(&len) {
+        return None;
+    }
+    let mut body = vec![0; len];
+    let start = Instant::now();
+    let mut used = 0;
+    while used < len {
+        if start.elapsed() > Duration::from_secs(8) {
+            return None;
+        }
+        let n = s.read(&mut body[used..]).ok()?;
+        if n == 0 {
+            return None;
+        }
+        used += n;
+    }
+    let (tx, rx) = sync_channel(1);
+    *PENDING.lock().unwrap() = Some(Incoming {
+        peer,
+        challenge,
+        body,
+        tx,
+    });
+    unsafe {
+        PostMessageW(Some(HWND(raw as _)), MESSAGE, WPARAM(0), LPARAM(0)).ok()?;
+    }
+    let result = rx.recv_timeout(Duration::from_secs(6)).ok();
+    PENDING.lock().unwrap().take();
+    let response = result?;
+    s.write_all(&(response.len() as u32).to_be_bytes()).ok()?;
+    s.write_all(&response).ok()
+}
+pub fn accept(study: &mut Study, editing: bool) -> bool {
+    let Some(req) = PENDING.lock().unwrap().take() else {
+        return false;
+    };
+    if editing || !study.online || (!study.phone.is_empty() && study.phone != req.peer) {
+        return false;
+    }
+    let mut aad = format!("PhoenixSync/1/push/{}", req.challenge);
+    let Ok(other) = Agenda::open_for(&req.body, &study.code, aad.as_bytes()) else {
+        return false;
+    };
+    let mut next = study.clone();
+    let Ok(changes) = next.agenda.merge(other) else {
+        return false;
+    };
+    aad = format!("PhoenixSync/1/pull/{}", req.challenge);
+    let mut context = aad.into_bytes();
+    context.extend_from_slice(&req.body[..12]);
+    let Ok(response) = next.agenda.seal_for(&study.code, &context) else {
+        return false;
+    };
+    let changed = changes > 0 || next.phone.is_empty();
+    if changed {
+        next.phone = req.peer;
+        if next.save().is_err() {
+            return false;
+        }
+        *study = next;
+    }
+    let _ = req.tx.send(response);
+    changed
+}

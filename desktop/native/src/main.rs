@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 #[path = "../../bench.rs"]
 mod bench;
+mod link;
 mod planner;
+use planner::{Action, Calendar};
 mod render;
 mod store;
 use render::Renderer;
@@ -30,6 +32,9 @@ struct State {
     renderer: Option<Renderer>,
     start: Instant,
     data: Study,
+    calendar: Calendar,
+    modal: bool,
+    relayout: bool,
     system_motion: bool,
     last_input: f32,
     last_draw: f32,
@@ -62,7 +67,29 @@ impl State {
     fn lens(&self, t: f32) -> f32 {
         self.active as f32 + (self.from - self.active as f32) * (1. - self.progress(t)).powi(3)
     }
+    fn animation(&self) -> f32 {
+        if self.motion {
+            ((self.start.elapsed().as_secs_f32() - self.calendar.changed) / 0.28).clamp(0., 1.)
+        } else {
+            1.
+        }
+    }
+    unsafe fn arrange(&mut self, hwnd: HWND) {
+        let mut r = RECT::default();
+        if self.active == 1 && GetClientRect(hwnd, &mut r).is_ok() {
+            let scale = 96. / GetDpiForWindow(hwnd) as f32;
+            self.calendar
+                .layout(r.right as f32 * scale, r.bottom as f32 * scale, &self.data);
+            if let Some(renderer) = &self.renderer {
+                renderer.clear_labels();
+            }
+            self.relayout = false;
+        }
+    }
     unsafe fn paint(&mut self, hwnd: HWND) -> Result<()> {
+        if self.relayout || self.renderer.is_none() {
+            self.arrange(hwnd);
+        }
         if self.renderer.is_none() {
             let mut r = RECT::default();
             GetClientRect(hwnd, &mut r)?;
@@ -95,6 +122,8 @@ impl State {
             self.active,
             self.lens(t),
             self.progress(t),
+            &self.calendar,
+            self.animation(),
         )?;
         if !self.ready {
             self.ready = true;
@@ -169,13 +198,70 @@ unsafe fn schedule(hwnd: HWND) {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
+unsafe fn interact(hwnd: HWND, action: Action) {
+    if action == Action::None {
+        return;
+    }
+    wake(hwnd);
+    let mut copy = None;
+    if matches!(action, Action::Export | Action::Import | Action::Rotate) {
+        state(|s| {
+            if !s.modal && !s.bench {
+                s.modal = true;
+                copy = Some(s.data.clone());
+            }
+        });
+        if let Some(mut data) = copy {
+            let result = Calendar::external(hwnd, action, &mut data);
+            state(|s| {
+                s.modal = false;
+                match result {
+                    Ok(note) => {
+                        s.data = data;
+                        s.renderer = None;
+                        s.calendar.feedback(&note);
+                    }
+                    Err(e) => s.calendar.feedback(e),
+                }
+                s.relayout = true;
+            });
+        }
+    } else {
+        state(|s| {
+            if s.modal || s.bench {
+                return;
+            }
+            if let Err(e) = s.calendar.act(action, &mut s.data) {
+                s.calendar.feedback(e);
+            }
+            s.motion = s.system_motion && s.data.motion;
+            if matches!(action, Action::Done(_) | Action::Save) {
+                s.renderer = None;
+            }
+            s.relayout = true;
+            s.calendar.changed = s.start.elapsed().as_secs_f32();
+            if s.motion {
+                SetTimer(Some(hwnd), 1, 16, None);
+                SetTimer(Some(hwnd), 2, 300, None);
+            } else {
+                let _ = KillTimer(Some(hwnd), 1);
+            }
+            if s.calendar.settings {
+                SetTimer(Some(hwnd), 4, 1500, None);
+            } else {
+                let _ = KillTimer(Some(hwnd), 4);
+            }
+        });
+    }
+    let _ = InvalidateRect(Some(hwnd), None, false);
+}
 unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_GETMINMAXINFO => {
             let scale = GetDpiForWindow(hwnd) as f32 / 96.;
             (*(lp.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT {
-                x: (696. * scale) as i32,
-                y: (509. * scale) as i32,
+                x: (780. * scale) as i32,
+                y: (625. * scale) as i32,
             };
         }
         WM_DPICHANGED => {
@@ -196,7 +282,20 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         CLOCK => schedule(hwnd),
         WM_TIMER => {
-            if wp.0 == 3 {
+            if wp.0 == 4 {
+                state(|s| {
+                    if s.active == 1
+                        && s.calendar.settings
+                        && IsWindowVisible(hwnd).as_bool()
+                        && !IsIconic(hwnd).as_bool()
+                    {
+                        s.relayout = true;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    } else {
+                        let _ = KillTimer(Some(hwnd), 4);
+                    }
+                });
+            } else if wp.0 == 3 {
                 // Refresh date and time once per minute without restarting motion.
                 state(|s| s.renderer = None);
                 SetTimer(Some(hwnd), 3, 60000, None);
@@ -223,7 +322,14 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                         Some(windows::Win32::Graphics::Gdi::HDC(wp.0 as _)),
                     ) {
                         let t = s.start.elapsed().as_secs_f32();
-                        let _ = scene.draw(s.phase, s.active, s.lens(t), s.progress(t));
+                        let _ = scene.draw(
+                            s.phase,
+                            s.active,
+                            s.lens(t),
+                            s.progress(t),
+                            &s.calendar,
+                            s.animation(),
+                        );
                     }
                 });
             }
@@ -246,69 +352,114 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 wake(hwnd);
             }
         }
+        link::MESSAGE => state(|s| {
+            if link::accept(&mut s.data, s.modal) {
+                s.calendar.synced();
+                s.renderer = None;
+                s.relayout = true;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+        }),
         PLAN => {
-            let mut copy = None;
+            let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(1), LPARAM(0));
+        }
+        WM_MOUSEWHEEL => {
+            let mut on = false;
+            state(|s| on = s.active == 1);
+            if on {
+                interact(
+                    hwnd,
+                    Action::Scroll(if (wp.0 >> 16) as i16 > 0 { -1 } else { 1 }),
+                );
+            }
+        }
+        WM_CHAR => {
             state(|s| {
-                if !s.bench {
-                    copy = Some(s.data.clone())
+                if s.active == 1 && s.calendar.editing() && !s.bench {
+                    s.calendar.character(wp.0 as u16);
+                    s.relayout = true;
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             });
-            if let Some(data) = copy {
-                for id in 1..=3 {
-                    let _ = KillTimer(Some(hwnd), id);
-                }
-                let updated = planner::open(hwnd, data);
-                state(|s| {
-                    s.motion = updated.motion && s.system_motion;
-                    s.data = updated;
-                    s.renderer = None;
-                });
-                schedule(hwnd);
-            }
         }
         WM_LBUTTONUP => {
             wake(hwnd);
             let mut r = RECT::default();
             let _ = GetClientRect(hwnd, &mut r);
-            let k = 96. / GetDpiForWindow(hwnd) as f32;
-            let px = lp.0 as i16 as f32 * k;
-            let py = (lp.0 >> 16) as i16 as f32 * k;
-            let w = r.right as f32 * k;
-            let h = r.bottom as f32 * k;
+            let scale = 96. / GetDpiForWindow(hwnd) as f32;
+            let (x, y) = (
+                lp.0 as i16 as f32 * scale,
+                (lp.0 >> 16) as i16 as f32 * scale,
+            );
+            let (w, h) = (r.right as f32 * scale, r.bottom as f32 * scale);
             let right = w * 0.935;
-            if ((right - 203.0..=right - 115.).contains(&px) && (25.0..=59.).contains(&py))
-                || ((right - 308.0..=right).contains(&px)
-                    && (h * 0.54..=h * 0.54 + 130.).contains(&py))
+            let mut active = 0;
+            let mut hit = Action::None;
+            state(|s| {
+                active = s.active;
+                if active == 1 {
+                    hit = s.calendar.scene.hit(x, y);
+                }
+            });
+            if (right - 291.0..=right - 215.).contains(&x) && (25.0..=59.).contains(&y) {
+                if active != 1 {
+                    let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(1), LPARAM(0));
+                }
+                let _ = PostMessageW(Some(hwnd), WM_APP + 7, WPARAM(0), LPARAM(0));
+            } else if ((right - 203.0..=right - 115.).contains(&x) && (25.0..=59.).contains(&y))
+                || (active != 1
+                    && (right - 308.0..=right).contains(&x)
+                    && (h * 0.54..=h * 0.54 + 130.).contains(&y))
             {
                 let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
-            }
-            let x = ((lp.0 as i16 as f32) - r.right as f32 / 2.) * k + 176.;
-            let y = (r.bottom as f32 - ((lp.0 >> 16) as i16 as f32)) * k;
-            if (0.0..352.).contains(&x) && (34.0..=92.).contains(&y) {
-                let _ = PostMessageW(Some(hwnd), SELECT, WPARAM((x / 88.) as usize), LPARAM(0));
+            } else if (w / 2. - 176.0..w / 2. + 176.).contains(&x)
+                && (34.0..=92.).contains(&(h - y))
+            {
+                let _ = PostMessageW(
+                    Some(hwnd),
+                    SELECT,
+                    WPARAM(((x - w / 2. + 176.) / 88.) as usize),
+                    LPARAM(0),
+                );
+            } else {
+                interact(hwnd, hit);
             }
         }
+        id if id == WM_APP + 7 => interact(hwnd, Action::Settings),
         WM_KEYDOWN => {
             wake(hwnd);
-            if wp.0 == 80 || wp.0 == 13 {
+            let mut editing = false;
+            state(|s| editing = s.active == 1 && s.calendar.editing());
+            if wp.0 == 27 {
+                interact(hwnd, Action::Cancel);
+            } else if editing {
+                if wp.0 == 13 {
+                    interact(hwnd, Action::Save);
+                }
+            } else if wp.0 == 80 || wp.0 == 13 {
                 let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
+            } else {
+                state(|s| {
+                    let tab = match wp.0 {
+                        49..=52 => wp.0 - 49,
+                        37 => (s.active + 3) % 4,
+                        39 | 9 => (s.active + 1) % 4,
+                        _ => return,
+                    };
+                    let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
+                });
             }
-            state(|s| {
-                let tab = match wp.0 {
-                    49..=52 => wp.0 - 49,
-                    37 => (s.active + 3) % 4,
-                    39 | 9 => (s.active + 1) % 4,
-                    _ => return,
-                };
-                let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
-            });
         }
         SELECT if wp.0 < 4 => {
             wake(hwnd);
             state(|s| {
                 let t = s.start.elapsed().as_secs_f32();
                 s.from = s.lens(t);
+                if s.active != wp.0 || wp.0 == 1 {
+                    s.calendar.reset();
+                }
                 s.active = wp.0;
+                s.relayout = true;
                 s.changed = t;
                 if s.motion {
                     SetTimer(Some(hwnd), 1, 16, None);
@@ -318,6 +469,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             });
         }
         WM_CLOSE => {
+            state(|s| s.calendar.hide_code());
             let _ = ShowWindow(hwnd, SW_HIDE);
             state(|s| s.renderer = None);
             schedule(hwnd);
@@ -404,6 +556,9 @@ fn main() -> Result<()> {
                 motion: animations != 0 && data.motion,
                 system_motion: animations != 0,
                 data,
+                calendar: Calendar::default(),
+                modal: false,
+                relayout: true,
                 last_input: 0.,
                 last_draw: 0.,
                 phase: 0.,
@@ -425,7 +580,7 @@ fn main() -> Result<()> {
         let dpi = GetDpiForSystem();
         let mut r = RECT {
             right: (900 * dpi / 96) as i32,
-            bottom: (560 * dpi / 96) as i32,
+            bottom: (615 * dpi / 96) as i32,
             ..Default::default()
         };
         AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, false, WINDOW_EX_STYLE(0), dpi)?;
@@ -450,6 +605,11 @@ fn main() -> Result<()> {
             (&1i32 as *const i32).cast(),
             4,
         );
+        if !benchmarking {
+            let mut enabled = false;
+            state(|s| enabled = s.data.online);
+            link::start(hwnd, enabled);
+        }
         if !notify(hwnd, NIM_ADD) {
             return Err(windows::core::Error::from_thread());
         }
