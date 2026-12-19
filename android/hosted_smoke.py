@@ -40,8 +40,21 @@ def find(value, kind="text"):
 def tap(value, kind="text"):
     element = find(value, kind)
     x, y, x2, y2 = map(int, re.findall(r"\d+", element.get("bounds")))
+    assert x2 > x and y2 > y, (value, element.attrib)
+    print("Tap", value, element.get("bounds"), flush=True)
     shell("input", "tap", (x+x2)//2, (y+y2)//2)
     time.sleep(.5)
+
+
+def show_bottom():
+    # Scroll only inside the planner. Compose can expose clipped nodes to UIAutomator.
+    panel = next((node for node in nodes() if node.get("scrollable") == "true"
+                  and node.get("class") != "android.widget.EditText"), None)
+    if panel is None:
+        return
+    x, y, x2, y2 = map(int, re.findall(r"\d+", panel.get("bounds")))
+    shell("input", "swipe", (x+x2)//2, y2-45, (x+x2)//2, y+45, 460)
+    time.sleep(.8)
 
 
 def launch():
@@ -71,8 +84,10 @@ tap("Plan")
 tap("›")
 find("Nothing planned for this day.")
 tap("‹")
+show_bottom()
 tap("android.widget.CheckBox", "class")
 time.sleep(1)
+assert find("android.widget.CheckBox", "class").get("checked") == "true"
 tap("Done")
 find("1 of 1 tasks complete")
 launch()
@@ -87,8 +102,7 @@ time.sleep(.6)
 if "mInputShown=true" in shell("dumpsys", "input_method"):
     shell("input", "keyevent", "BACK")
 time.sleep(.7)
-if not any(node.get("text") == "Add class" for node in nodes()):
-    shell("input", "swipe", 520, 1510, 520, 940, 450)
+show_bottom()
 tap("Add class")
 time.sleep(1)
 tap("Done")

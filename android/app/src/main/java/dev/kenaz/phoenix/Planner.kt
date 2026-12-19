@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -204,10 +206,12 @@ private fun Planner(data: Study, busy: Boolean, close: () -> Unit,
                     }
                     if (onDate.isEmpty()) item { Text("Nothing planned for this day.") }
                     items(onDate, key = { it.id }) { row ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(row.done, enabled = enabled, onCheckedChange = {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            .toggleable(row.done, enabled = enabled, role = Role.Checkbox) {
                                 commit("") { it.copy(agenda = it.agenda.merge(Agenda(listOf(row.toggle())))) }
-                            })
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(row.done, enabled = enabled, onCheckedChange = null,
+                                modifier = Modifier.padding(end = 12.dp))
                             Text(row.time + "  " + row.label)
                         }
                     }
