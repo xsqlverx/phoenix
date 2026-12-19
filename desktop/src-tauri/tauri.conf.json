@@ -9,7 +9,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "Phoenix", "width": 1100, "height": 740 }],
+    "withGlobalTauri": true, "windows": [{ "title": "Phoenix", "width": 900, "height": 560, "minWidth": 680, "minHeight": 470, "center": true, "theme": "Dark" }],
     "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'" }
   },
   "bundle": { "icon": ["icons/icon.ico"] }

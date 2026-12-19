@@ -62,6 +62,7 @@ jobs:
           workspaces: desktop/src-tauri -> target
       - run: npm ci
       - run: npm run tauri -- build --no-bundle --ci
+      - run: Get-FileHash src-tauri/target/release/phoenix.exe | Format-List
       - uses: actions/upload-artifact@v4
         with:
           name: Phoenix-Windows
