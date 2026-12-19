@@ -46,8 +46,20 @@ internal object Link {
             wm.enqueueUniquePeriodicWork("phoenix-sync", ExistingPeriodicWorkPolicy.KEEP, work)
         }
     }
-    private fun exchange(host: String, key: String, agenda: Agenda): Agenda {
+    private suspend fun exchange(host: String, key: String, agenda: Agenda): Agenda = coroutineScope {
         Socket().use { socket ->
+            val deadline = launch(Dispatchers.Default) {
+                delay(18_000)
+                runCatching { socket.close() }
+            }
+            try {
+                exchangeOn(socket, host, key, agenda)
+            } finally {
+                deadline.cancel()
+            }
+        }
+    }
+    private fun exchangeOn(socket: Socket, host: String, key: String, agenda: Agenda): Agenda {
             socket.soTimeout = 7500
             socket.connect(InetSocketAddress(address(host), 47163), 3500)
             val input = DataInputStream(socket.getInputStream())
@@ -63,7 +75,6 @@ internal object Link {
             val response = ByteArray(len).also { input.readFully(it) }
             val context = "PhoenixSync/1/pull/$nonce".toByteArray() + body.copyOf(12)
             return Agenda.open(response, key, context)
-        }
     }
     suspend fun sync(ctx: Context, newHost: String? = null, newKey: String? = null): Boolean =
         withContext(Dispatchers.IO) {
@@ -93,6 +104,7 @@ internal object Link {
         }
 }
 
+@androidx.annotation.Keep
 class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result =
         if (Link.sync(applicationContext)) Result.success() else Result.retry()

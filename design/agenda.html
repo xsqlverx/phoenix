@@ -23,6 +23,17 @@ input,select{display:block;padding:13px;background:#ffffff0c;width:100%;margin:1
 #phone{position:fixed;right:12px;top:6px;font-size:11px;background:#231c2d;z-index:5}
 body.phone #app{max-width:410px}body.phone main{display:block}body.phone aside{display:none}body.phone #app{padding:28px 22px 160px}body.phone #add{bottom:109px;right:calc(50% - 177px)}body.phone h1{font-size:36px}
 @media(max-width:760px){main{display:block}aside,#phone{display:none}#add{bottom:110px}#app{padding:25px 5% 170px}.week button{font-size:17px}.row{gap:10px}}
+@media(prefers-reduced-motion:no-preference){
+@keyframes arrive{from{opacity:0;transform:translateY(9px)}}
+@keyframes lift{from{opacity:0;transform:translateY(16px) scale(.98)}}
+dialog[open]{animation:lift .24s ease-out}
+#rows .row{animation:arrive .23s ease-out backwards}
+#rows .row:nth-child(2){animation-delay:30ms}
+#rows .row:nth-child(3){animation-delay:60ms}
+button{transition:transform .18s ease,background-color .2s}
+button:active{transform:scale(.95)}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 <button id="phone">Phone view</button>
 <div id="app"><header><b>PHOENIX</b><span>Offline preview</span></header>

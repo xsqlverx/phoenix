@@ -494,12 +494,20 @@ impl Calendar {
         let today = Local::now().date_naive();
         let now = Local::now().format("%H:%M").to_string();
         let items = &study.agenda.entries;
-        let rows: Vec<_> = items
+        let date = self.day.to_string();
+        let mut rows: Vec<_> = items
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.date == self.day.to_string())
+            .filter(|(_, e)| e.date == date)
             .collect();
+        rows.sort_by(|a, b| a.1.time.cmp(&b.1.time));
         self.offset = self.offset.min(rows.len().saturating_sub(1));
+        if let Some(index) = self.expanded {
+            if let Some(position) = rows.iter().position(|row| row.0 == index) {
+                let preceding = ((h - 467.).max(0.) / 70.) as usize;
+                self.offset = self.offset.max(position.saturating_sub(preceding)).min(position);
+            }
+        }
         s.rect(0., 69., w, h - 171., 0., 0x040306, 0.80, None);
         s.rect(split, 84., 1., h - 207., 0., 0xffffff, 0.13, None);
         s.label(

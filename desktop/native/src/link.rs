@@ -34,6 +34,9 @@ struct Incoming {
 static PENDING: Mutex<Option<Incoming>> = Mutex::new(None);
 
 pub fn status() -> String {
+    if !ENABLED.load(Ordering::Acquire) {
+        return "Sync off".into();
+    }
     STATUS.lock().unwrap().clone()
 }
 fn set(s: &str) {
@@ -107,7 +110,10 @@ pub fn start(hwnd: HWND, on: bool) {
             let IpAddr::V4(remote) = peer.ip() else {
                 continue;
             };
-            if !tail(remote) || remote == ip {
+            if remote == ip {
+                break;
+            }
+            if !tail(remote) {
                 continue;
             }
             if exchange(raw, &mut socket, remote.to_string()).is_some() {
