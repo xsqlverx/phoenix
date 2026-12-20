@@ -47,7 +47,7 @@ internal object Link {
             wm.enqueueUniquePeriodicWork("phoenix-sync", ExistingPeriodicWorkPolicy.KEEP, work)
         }
     }
-    private suspend fun exchange(host: String, key: String, agenda: Agenda): Agenda = coroutineScope {
+    private suspend fun exchange(host: String, key: String, agenda: Agenda): Pair<Agenda,Int> = coroutineScope {
         Socket().use { socket ->
             val deadline = launch(Dispatchers.Default) {
                 delay(18_000)
@@ -60,7 +60,7 @@ internal object Link {
             }
         }
     }
-    private fun exchangeOn(socket: Socket, host: String, key: String, agenda: Agenda): Agenda {
+    private fun exchangeOn(socket: Socket, host: String, key: String, agenda: Agenda): Pair<Agenda,Int> {
             socket.soTimeout = 7500
             socket.connect(InetSocketAddress(address(host), 47163), 3500)
             val input = DataInputStream(socket.getInputStream())
@@ -75,7 +75,8 @@ internal object Link {
             require(len in 28..LIMIT)
             val response = ByteArray(len).also { input.readFully(it) }
             val context = "PhoenixSync/1/pull/$nonce".toByteArray() + body.copyOf(12)
-            return Agenda.open(response, key, context)
+            val json=Agenda.decode(response,key,context)
+            return Agenda.parse(json) to json.optInt("pdf_version",1)
     }
     suspend fun sync(ctx: Context, newHost: String? = null, newKey: String? = null): Boolean =
         withContext(Dispatchers.IO) {
@@ -87,14 +88,23 @@ internal object Link {
                     val code = newKey?.ifBlank { old.code } ?: old.code
                     require(tokenPattern.matches(code))
                     status.value = "Syncing…"
-                    val incoming = exchange(host, code, old.agenda)
+                    val (incoming,pdfVersion) = exchange(host, code, old.agenda)
                     update(ctx) { latest ->
                         check(old.host == latest.host && old.code == latest.code)
                         latest.copy(host = host, code = code, lastSync = System.currentTimeMillis(),
                             agenda = latest.agenda.merge(incoming))
                     }
                     if (newHost != null) schedule(ctx,true)
-                    status.value = if(runCatching{sendPending(ctx,host,code)}.isSuccess)"Synced" else "Synced · PDF pending"
+                    status.value = try {
+                        if(pdfVersion>=2){
+                            sendPending(ctx,host,code)
+                            "Synced"
+                        }else{
+                            legacyPush(ctx,host,code)
+                            "Synced · PC supports PDF upload only"
+                        }
+                    } catch(e:CancellationException){throw e}
+                    catch(_:Exception){"Synced · PDF pending"}
                     true
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {

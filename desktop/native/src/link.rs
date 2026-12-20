@@ -84,51 +84,59 @@ pub fn enable(on: bool) {
 pub fn start(hwnd: HWND, on: bool) {
     let raw = hwnd.0 as usize;
     enable(on);
-    let task = thread::spawn(move || loop {
-        if !ENABLED.load(Ordering::Acquire) {
-            thread::park();
-            continue;
-        }
-        let Some(ip) = address() else {
-            set("Waiting for Tailscale");
-            thread::sleep(Duration::from_secs(8));
-            continue;
-        };
-        let Ok(server) = TcpListener::bind((ip, PORT)) else {
-            set("Cannot listen on Tailscale");
-            thread::sleep(Duration::from_secs(8));
-            continue;
-        };
-        *ADDRESS.lock().unwrap() = Some(ip);
-        set(&format!("PC  {ip}"));
-        while ENABLED.load(Ordering::Acquire) {
-            let Ok((mut socket, peer)) = server.accept() else {
-                break;
-            };
+    let task = thread::spawn(move || {
+        let mut library = crate::materials::Library::default();
+        loop {
             if !ENABLED.load(Ordering::Acquire) {
-                break;
+                thread::park();
+                continue;
             }
-            let IpAddr::V4(remote) = peer.ip() else {
+            let Some(ip) = address() else {
+                set("Waiting for Tailscale");
+                thread::sleep(Duration::from_secs(8));
                 continue;
             };
-            if remote == ip {
-                break;
-            }
-            if !tail(remote) {
+            let Ok(server) = TcpListener::bind((ip, PORT)) else {
+                set("Cannot listen on Tailscale");
+                thread::sleep(Duration::from_secs(8));
                 continue;
+            };
+            *ADDRESS.lock().unwrap() = Some(ip);
+            set(&format!("PC  {ip}"));
+            while ENABLED.load(Ordering::Acquire) {
+                let Ok((mut socket, peer)) = server.accept() else {
+                    break;
+                };
+                if !ENABLED.load(Ordering::Acquire) {
+                    break;
+                }
+                let IpAddr::V4(remote) = peer.ip() else {
+                    continue;
+                };
+                if remote == ip {
+                    break;
+                }
+                if !tail(remote) {
+                    continue;
+                }
+                if exchange(raw, &mut socket, remote.to_string(), &mut library).is_some() {
+                    set(&format!(
+                        "PC  {ip}   ·   Synced {}",
+                        chrono::Local::now().format("%H:%M")
+                    ));
+                }
             }
-            if exchange(raw, &mut socket, remote.to_string()).is_some() {
-                set(&format!(
-                    "PC  {ip}   ·   Synced {}",
-                    chrono::Local::now().format("%H:%M")
-                ));
-            }
+            *ADDRESS.lock().unwrap() = None;
         }
-        *ADDRESS.lock().unwrap() = None;
     });
     *WORKER.lock().unwrap() = Some(task.thread().clone());
 }
-fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
+fn exchange(
+    raw: usize,
+    s: &mut TcpStream,
+    peer: String,
+    library: &mut crate::materials::Library,
+) -> Option<()> {
     s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
     s.set_write_timeout(Some(Duration::from_secs(5))).ok()?;
     let challenge = token();
@@ -137,9 +145,10 @@ fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
     s.read_exact(&mut header).ok()?;
     let size = u32::from_be_bytes(header);
     let material = size & 0x80000000 != 0;
-    let len = (size & 0x7fffffff) as usize;
+    let v2 = material && size & 0x40000000 != 0;
+    let len = (size & if v2 { 0x3fffffff } else { 0x7fffffff }) as usize;
     if material {
-        if !(33..=10_000_028).contains(&len) {
+        if !(if v2 { 29..=10_000_102 } else { 33..=10_000_028 }).contains(&len) {
             return None;
         }
         let (tx, rx) = sync_channel(1);
@@ -162,6 +171,16 @@ fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
             }
             s.read_exact(chunk).ok()?;
         }
+        if v2 {
+            let request = phoenix_study::open_pdf_request(&body, &key, &challenge).ok()?;
+            if !ENABLED.load(Ordering::Acquire) {
+                return None;
+            }
+            let reply = library.reply(&request)?;
+            let bytes = phoenix_study::seal_pdf_response(&reply, &key, &challenge, &body).ok()?;
+            s.write_all(&(bytes.len() as u32).to_be_bytes()).ok()?;
+            return s.write_all(&bytes).ok();
+        }
         let mut info = [0; 41];
         s.read_exact(&mut info).ok()?;
         let subject = std::str::from_utf8(&info[..9]).ok()?;
@@ -173,11 +192,7 @@ fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
         }
         let auth = format!("{challenge}/{subject}/{id}");
         let pdf = phoenix_study::open_material(&body, &key, &auth).ok()?;
-        let dir = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?)
-            .join("Documents")
-            .join("Phoenix")
-            .join(subject);
-        std::fs::create_dir_all(&dir).ok()?;
+        let dir = crate::materials::directory(subject)?;
         let path = dir.join(format!("{id}.pdf"));
         if path.exists() {
             if std::fs::read(path).ok()? != pdf {

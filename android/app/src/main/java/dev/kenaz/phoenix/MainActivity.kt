@@ -89,7 +89,7 @@ private val capsule = RoundedCornerShape(50)
 private val rim = Brush.linearGradient(listOf(Color(0x98ffffff), Color(0x18ffffff), Color(0x60e5d2ff)))
 
 @Composable
-internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
+internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit,editorCommit:EditorCommit) {
     var active by rememberSaveable { mutableIntStateOf(1) }
     var selected by rememberSaveable { mutableStateOf(now.toLocalDate().toEpochDay()) }
     var devices by remember { mutableStateOf(false) }
@@ -233,7 +233,7 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
         Dock(active,Modifier.align(Alignment.BottomCenter).padding(bottom=bottom).width(width)){active=it}
     }
     if(devices) Devices(data,busy,{devices=false},commit)
-    if(adding) Editor(data,if(active==1)date else today,edit,{adding=false;edit=null},commit)
+    if(adding) Editor(data,if(active==1)date else today,edit,{adding=false;edit=null},editorCommit)
 }
 
 @Composable
@@ -265,7 +265,7 @@ private fun Session(e:Entry,showDate:Boolean,busy:Boolean,edit:()->Unit,toggle:(
                 Text(e.title,fontSize=17.sp,modifier=Modifier.padding(top=4.dp),
                     textDecoration=if(e.done)androidx.compose.ui.text.style.TextDecoration.LineThrough else null)
                 if(expanded){
-                    Text(e.date+"  ·  "+e.time,color=muted,fontSize=13.sp)
+                    Text(e.date+"  ·  "+e.time+(if(e.kind=="class")"   ·   ${e.minutes} min" else ""),color=muted,fontSize=13.sp)
                     TextButton(onClick=edit){Text("Edit session  →")}
                 }
             }

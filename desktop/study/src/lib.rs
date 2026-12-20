@@ -22,11 +22,16 @@ pub struct Entry {
     pub subject: String,
     #[serde(default)]
     pub kind: String,
+    #[serde(default = "default_minutes")]
+    pub minutes: u16,
     pub date: String,
     pub time: String,
     pub done: bool,
     pub rev: u64,
     pub stamp: String,
+}
+fn default_minutes() -> u16 {
+    45
 }
 fn valid_token(v: &str) -> bool {
     v.len() == 32
@@ -40,6 +45,7 @@ impl Entry {
             title: title.trim().to_string(),
             subject: String::new(),
             kind: String::new(),
+            minutes: default_minutes(),
             date: date.into(),
             time: time.into(),
             done: false,
@@ -56,7 +62,8 @@ impl Entry {
         format!("{} · {} · {}", self.kind.as_str(), self.subject, self.title)
     }
     fn validate(&self) -> DataResult<()> {
-        if !valid_token(&self.id)
+        if !(1..=720).contains(&self.minutes)
+            || !valid_token(&self.id)
             || !valid_token(&self.stamp)
             || !(1..=1_000_000_000).contains(&self.rev)
             || !matches!(
@@ -121,11 +128,24 @@ impl Agenda {
         subject: &str,
         weeks: u32,
     ) -> DataResult<usize> {
+        self.schedule_with_minutes(title, date, time, kind, subject, weeks, default_minutes())
+    }
+    pub fn schedule_with_minutes(
+        &mut self,
+        title: &str,
+        date: &str,
+        time: &str,
+        kind: &str,
+        subject: &str,
+        weeks: u32,
+        minutes: u16,
+    ) -> DataResult<usize> {
         if !(1..=24).contains(&weeks) || (kind != "class" && weeks != 1) {
             return Err("Use 1–24 weeks for classes.");
         }
         let mut first = Entry::new(title, date, time)?;
         first.kind = kind.into();
+        first.minutes = minutes;
         first.subject = subject.trim().into();
         first.validate()?;
         let start = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "Invalid date.")?;
@@ -185,7 +205,22 @@ impl Agenda {
     pub fn seal_for(&self, key: &str, aad: &[u8]) -> DataResult<Vec<u8>> {
         let mut nonce = [0; 12];
         OsRng.fill_bytes(&mut nonce);
-        let data = serde_json::to_vec(self).map_err(|_| "Cannot encode agenda.")?;
+        // Advertise PDF support only inside authenticated sync replies. Legacy
+        // readers ignore the extra field. A failed transfer never negotiates a downgrade.
+        let data = if aad.starts_with(b"PhoenixSync/1/pull/") {
+            #[derive(Serialize)]
+            struct Reply<'a> {
+                entries: &'a [Entry],
+                pdf_version: u8,
+            }
+            serde_json::to_vec(&Reply {
+                entries: &self.entries,
+                pdf_version: 2,
+            })
+        } else {
+            serde_json::to_vec(self)
+        }
+        .map_err(|_| "Cannot encode agenda.")?;
         let mut out = nonce.to_vec();
         out.extend(
             cipher(key)?
@@ -218,6 +253,52 @@ impl Agenda {
         Ok(agenda)
     }
 }
+// V2 encrypts the operation, subject and file contents. Each authenticated
+// response is bound to the request nonce and the fresh server challenge.
+pub fn open_pdf_request(bytes: &[u8], key: &str, challenge: &str) -> DataResult<Vec<u8>> {
+    if !(29..=10_000_102).contains(&bytes.len()) {
+        return Err("Invalid material request");
+    }
+    let aad = format!("PhoenixPDF/2/request/{challenge}");
+    cipher(key)?
+        .decrypt(
+            Nonce::from_slice(&bytes[..12]),
+            Payload {
+                msg: &bytes[12..],
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Invalid PDF request")
+}
+
+pub fn seal_pdf_response(
+    data: &[u8],
+    key: &str,
+    challenge: &str,
+    request: &[u8],
+) -> DataResult<Vec<u8>> {
+    if request.len() < 12 || data.len() > 10_000_000 {
+        return Err("Invalid material response");
+    }
+    let mut aad = format!("PhoenixPDF/2/response/{challenge}").into_bytes();
+    aad.extend_from_slice(&request[..12]);
+    let mut nonce = [0; 12];
+    OsRng.fill_bytes(&mut nonce);
+    let mut out = nonce.to_vec();
+    out.extend(
+        cipher(key)?
+            .encrypt(
+                Nonce::from_slice(&nonce),
+                Payload {
+                    msg: data,
+                    aad: &aad,
+                },
+            )
+            .map_err(|_| "Could not prepare PDF response")?,
+    );
+    Ok(out)
+}
+
 pub fn open_material(bytes: &[u8], key: &str, challenge: &str) -> DataResult<Vec<u8>> {
     if !(33..=10_000_028).contains(&bytes.len()) {
         return Err("Invalid material size");

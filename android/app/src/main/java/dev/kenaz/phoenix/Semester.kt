@@ -67,14 +67,43 @@ internal fun Course.points(v:List<String>):Double? {
     }
 }
 // Linways PRINT table: serial, subject, attended (includes duty), held, duty, two percentages.
+private val courseId=Regex("""(?i)\bA\d{3}[A-Z]{3}\d{2}\b""")
+private val percentage=Regex("""(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)\s*%?""")
+private fun compactName(s:String)=s.lowercase().filter{it.isLetterOrDigit()}
+
 internal fun Course.reportHours(line:String):List<String>?{
-    val cells=line.trim().split('\t').map{it.trim()}
+    val text=line.trim().replace('\u00a0',' ')
+    val cells=when{
+        '\t' in text->text.split('\t')
+        ';' in text->text.split(';')
+        ',' in text->text.split(',')
+        else->{
+            val parts=text.split(Regex("""\s+"""))
+            if(parts.size<7)return null
+            listOf(parts.first(),parts.drop(1).dropLast(5).joinToString(" "))+parts.takeLast(5)
+        }
+    }.map{it.trim().removeSurrounding("\"").trim()}
     if(cells.size!=7 || cells[0].toIntOrNull()==null)return null
-    if(!cells[1].contains(code,true)&&!cells[1].equals(name,true))return null
-    val hours=cells.subList(2,5)
-    if(hours.any{it.toIntOrNull()==null})return null
+    val codes=courseId.findAll(cells[1]).map{it.value.uppercase()}.toSet()
+    if(codes.isNotEmpty()){
+        if(codes!=setOf(code))return null
+    }else if(compactName(cells[1])!=compactName(name))return null
+    if(cells.takeLast(2).any{!percentage.matches(it)&&it !in listOf("-","—","N/A")})return null
+    val hours=cells.subList(2,5).map{it.toIntOrNull()?.toString()?:return null}
     return hours.takeIf{valid(listOf("")+it+listOf("",""))}
 }
+
+// Never guess which of two conflicting rows is more recent.
+internal fun attendanceRows(text:String):Map<Int,List<String>>{
+    val lines=text.lineSequence().filter{it.isNotBlank()}.toList()
+    return semester.mapIndexedNotNull{i,c->
+        lines.mapNotNull(c::reportHours).distinct().singleOrNull()?.let{i to it}
+    }.toMap()
+}
+
+internal fun orderedTopics(text:String)=text.lineSequence()
+    .map{it.trim().replaceFirst(Regex("""^(?:[•●▪*-]|\d{1,3}[.)])\s+"""),"").replace(Regex("""\s+""")," ")}
+    .filter{it.isNotBlank()}.toList()
 
 internal fun Agenda.forecast(code:String,topics:List<String>,now:java.time.LocalDateTime):List<Entry>{
     val slots=visible().filter{e->
@@ -442,13 +471,33 @@ private fun CourseEditor(i:Int,data:Study,busy:Boolean,close:()->Unit,commit:Com
                     TextButton(onClick={importing=!importing}){Text(if(importing)"Close import" else "Paste Linways attendance")}
                     if(importing){
                         var report by remember{mutableStateOf("")}
-                        OutlinedTextField(report,{report=it.take(800)},Modifier.fillMaxWidth(),label={Text("Attendance row")})
-                        val hours=c.reportHours(report)
-                        if(hours==null)Text("Copy all seven columns for this subject, including both percentages.",color=soft)
-                        else OutlinedButton(onClick={
+                        OutlinedTextField(report,{report=it.take(16000)},Modifier.fillMaxWidth(),
+                            label={Text("Paste attendance rows")},minLines=2,maxLines=5)
+                        val matches=remember(report){attendanceRows(report)}
+                        Text("Only unambiguous 7-column rows appear. Check credited / held and duty hours before applying.",color=soft)
+                        matches.forEach{(index,values)->
+                            Text(names[index]+"   ·   "+values[0]+"/"+values[1]+" h   ·   "+values[2]+" duty")
+                        }
+                        val hours=matches[i]
+                        if(hours!=null)OutlinedButton(onClick={
                             v=listOf(v.first())+hours+v.drop(4)
                             importing=false
-                        }){Text("Use ${hours[0]} of ${hours[1]} h · ${hours[2]} duty")}
+                        }){Text("Use this course only")}
+                        if(matches.isNotEmpty() && (matches.size>1 || hours==null)){
+                            val pristine=v==fields(old)
+                            Button(enabled=pristine&&!busy&&!stale,onClick={
+                                commit("Attendance saved"){latest->
+                                    matches.entries.fold(latest){study,(index,values)->
+                                        val previous=semester[index].record(data.agenda.entries)
+                                        val original=fields(previous)
+                                        study.saveAcademic(index,previous,listOf(original.first())+values+original.drop(4))
+                                    }
+                                }
+                                close()
+                            }){Text("Save all "+matches.size+" matched courses")}
+                            if(!pristine)Text("Save course edits before importing multiple courses.",color=peach)
+                        }
+                        if(report.isNotBlank()&&matches.isEmpty())Text("No matching rows. Check course names, codes and conflicting totals.",color=peach)
                     }
                 }
             }
@@ -485,7 +534,7 @@ private fun CoursePlanner(c:Course,data:Study,now:LocalDateTime,busy:Boolean,com
         else{
             Text(LocalDate.parse(next.date).format(fmt),color=soft)
             Text(next.time,fontSize=38.sp,fontWeight=FontWeight.Light)
-            Text(next.title)
+            Text(next.title+"   ·   "+next.minutes+" min")
         }
     }
     upcoming.drop(1).forEach{Fact(LocalDate.parse(it.date).format(fmt),it.time)}
@@ -497,10 +546,18 @@ private fun CoursePlanner(c:Course,data:Study,now:LocalDateTime,busy:Boolean,com
             Text(topic.title,Modifier.padding(vertical=6.dp))
         }
     }
+    if(predicted!=null)OutlinedButton(enabled=!busy,onClick={
+        commit("Coverage confirmed"){s->
+            val current=s.agenda.entries.first{it.id==predicted.id}
+            check(current.stamp==predicted.stamp)
+            val covered=current.toggle().copy(kind="confirmed",done=true)
+            s.copy(agenda=s.agenda.merge(Agenda(listOf(covered))))
+        }
+    }){Text("Confirm predicted topic")}
     TextButton(onClick={planning=!planning}){Text(if(planning)"Hide planner" else "Plan upcoming topics")}
     if(planning){
-        OutlinedTextField(plan,{plan=it.take(2000)},Modifier.fillMaxWidth(),label={Text("One topic per class")},minLines=2)
-        val topics=plan.lines().map{it.trim()}.filter{it.isNotEmpty()}
+        OutlinedTextField(plan,{plan=it.take(2000)},Modifier.fillMaxWidth(),label={Text("Paste topics, one per class")},minLines=2,maxLines=6)
+        val topics=remember(plan){orderedTopics(plan)}
         if(topics.isNotEmpty()){
             if(topics.any{it.length>80||it.any{ch->ch.isISOControl()}})Text("Use 1–80 characters per topic.",color=peach)
             else{
@@ -517,7 +574,7 @@ private fun CoursePlanner(c:Course,data:Study,now:LocalDateTime,busy:Boolean,com
                 }){Text("Add predictions")}
             }
         }
-        Text("After class, edit the calendar prediction to Confirmed topic.",fontSize=13.sp,color=soft)
+        Text("Review the dates before saving. Confirm coverage only after class.",fontSize=13.sp,color=soft)
     }
     HorizontalDivider(Modifier.padding(vertical=14.dp),color=edge)
     Materials(c)

@@ -4,6 +4,7 @@ mod bench;
 mod link;
 mod planner;
 mod semester;
+mod materials;
 use planner::{Action, Calendar};
 mod render;
 mod store;

@@ -66,6 +66,7 @@ pub enum Action {
     Import,
     Subject(usize),
     CoursePage(usize),
+    CourseFiles(usize),
 }
 pub struct Tile {
     pub x: f32,
@@ -186,7 +187,7 @@ impl Editor {
                 String::new(),
                 Local::now().format("%H:%M").to_string(),
                 "1".into(),
-                String::new(),
+                "45".into(),
                 String::new(),
             ],
             course: None,
@@ -200,6 +201,7 @@ impl Editor {
             e.values[0] = item.title;
             e.values[1] = item.subject;
             e.values[2] = item.time;
+            e.values[4] = item.minutes.to_string();
         }
         e
     }
@@ -222,8 +224,17 @@ impl Editor {
             next.agenda.merge(Agenda { entries: vec![row] })?;
             return Ok(());
         }
-        let [name, subject, time, weeks, _, _] = &self.values;
+        let [name, subject, time, weeks, length, _] = &self.values;
         let kind = TYPE[self.kind];
+        let minutes = if kind == "class" {
+            length
+                .parse::<u16>()
+                .ok()
+                .filter(|n| (1..=720).contains(n))
+                .ok_or("Choose a duration of 1–720 minutes.")?
+        } else {
+            45
+        };
         let subject = if kind == "holiday" {
             "Campus"
         } else if self.kind == 0 {
@@ -254,6 +265,7 @@ impl Editor {
             row.rev = old.rev + 1;
             row.done = old.done;
             row.kind = kind.into();
+            row.minutes = minutes;
             row.subject = subject.into();
             next.agenda.merge(Agenda { entries: vec![row] })?;
         } else {
@@ -262,7 +274,11 @@ impl Editor {
             } else {
                 1
             };
-            if next.agenda.schedule(title, &date, time, kind, subject, n)? == 0 {
+            if next
+                .agenda
+                .schedule_with_minutes(title, &date, time, kind, subject, n, minutes)?
+                == 0
+            {
                 return Err("Already on your calendar.");
             }
         }
@@ -333,13 +349,16 @@ impl Calendar {
                     } else {
                         0
                     }
+                } else if ed.kind == 1 {
+                    match f {
+                        0 => 1,
+                        1 => 2,
+                        2 => 4,
+                        4 if ed.original.is_none() => 3,
+                        _ => 0,
+                    }
                 } else {
-                    (f + 1)
-                        % if ed.kind == 1 && ed.original.is_none() {
-                            4
-                        } else {
-                            3
-                        }
+                    (f + 1) % 3
                 };
                 ed.replace = true;
                 return;
@@ -388,7 +407,7 @@ impl Calendar {
                 <= (if ed.course.is_some() {
                     [48, 4, 4, 4, 4, 4][f]
                 } else {
-                    [80, 32, 5, 2][f]
+                    [80, 32, 5, 2, 3][f]
                 })
             {
                 value.push(c);
@@ -459,6 +478,15 @@ impl Calendar {
                     ed.focus = 0;
                     ed.replace = true;
                 }
+            }
+            CourseFiles(i) => {
+                let dir = crate::materials::directory(COURSES[i].0)
+                    .ok_or("Cannot open the subject folder.")?;
+                let windows = std::env::var_os("SystemRoot").ok_or("Cannot locate Explorer.")?;
+                std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+                    .arg(dir)
+                    .spawn()
+                    .map_err(|_| "Cannot open Explorer.")?;
             }
             CoursePage(i) => {
                 let mut ed = Editor::new(Option::None);
@@ -690,7 +718,11 @@ impl Calendar {
             let prefix = if e.kind.is_empty() {
                 "TASK".into()
             } else {
-                format!("{}   /   {}", e.kind.to_uppercase(), e.subject)
+                if e.kind == "class" {
+                    format!("CLASS   /   {}   ·   {} min", e.subject, e.minutes)
+                } else {
+                    format!("{}   /   {}", e.kind.to_uppercase(), e.subject)
+                }
             };
             s.label(x + 15., y + 16., end - x - 72., 11., tint, prefix);
             s.label(
@@ -877,7 +909,24 @@ impl Calendar {
                         gp.map_or("—".into(), |v| v.to_string())
                     ),
                 );
-                s.button(side, 409., sw, 39., "Save course", Save, true);
+                s.button(
+                    side,
+                    409.,
+                    sw * 0.42,
+                    39.,
+                    "PDF folder",
+                    CourseFiles(i),
+                    false,
+                );
+                s.button(
+                    side + sw * 0.44,
+                    409.,
+                    sw * 0.56,
+                    39.,
+                    "Save course",
+                    Save,
+                    true,
+                );
             } else {
                 field(&mut s, 0, side, 179., sw, "SESSION TITLE");
                 if ed.kind != 0 && TYPE[ed.kind] != "holiday" {
@@ -894,16 +943,14 @@ impl Calendar {
                         );
                     }
                 }
-                field(&mut s, 2, side, 353., sw * 0.47, "TIME  /  24H");
-                if ed.kind == 1 && ed.original.is_none() {
-                    field(
-                        &mut s,
-                        3,
-                        side + sw * 0.51,
-                        353.,
-                        sw * 0.49,
-                        "WEEKS  /  1–24",
-                    );
+                if ed.kind == 1 {
+                    field(&mut s, 2, side, 353., sw * 0.36, "TIME");
+                    field(&mut s, 4, side + sw * 0.38, 353., sw * 0.30, "MINUTES");
+                    if ed.original.is_none() {
+                        field(&mut s, 3, side + sw * 0.70, 353., sw * 0.30, "WEEKS");
+                    }
+                } else {
+                    field(&mut s, 2, side, 353., sw * 0.47, "TIME  /  24H");
                 }
                 s.button(
                     side,

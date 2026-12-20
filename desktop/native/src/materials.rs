@@ -1,0 +1,159 @@
+//! A paired phone reconciles a union of PDFs. Only the socket thread touches
+//! this index. There is no timer, filesystem watcher or scan while idle.
+use crate::semester::COURSES;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fs::{self, File},
+    io::{Read, Write},
+    os::windows::fs::MetadataExt,
+    path::{Path, PathBuf},
+};
+
+const MAX: u64 = 10_000_000;
+const REPARSE: u32 = 0x400;
+
+#[derive(Default)]
+pub struct Library {
+    cache: HashMap<PathBuf, (u64, u64, String)>,
+    paths: BTreeMap<String, PathBuf>,
+}
+
+pub fn directory(code: &str) -> Option<PathBuf> {
+    if !COURSES.iter().any(|c| c.0 == code) {
+        return None;
+    }
+    let mut dir = PathBuf::from(std::env::var_os("USERPROFILE")?).join("Documents");
+    for name in ["Phoenix", code] {
+        dir.push(name);
+        fs::create_dir_all(&dir).ok()?;
+        let meta = fs::symlink_metadata(&dir).ok()?;
+        if !meta.is_dir() || meta.file_attributes() & REPARSE != 0 {
+            return None;
+        }
+    }
+    Some(dir)
+}
+
+fn metadata(path: &Path) -> Option<(u64, u64)> {
+    let m = fs::symlink_metadata(path).ok()?;
+    if !m.is_file() || m.file_attributes() & REPARSE != 0 || !(5..=MAX).contains(&m.len()) {
+        return None;
+    }
+    Some((m.len(), m.last_write_time()))
+}
+
+fn load(path: &Path) -> Option<Vec<u8>> {
+    let (len, _) = metadata(path)?;
+    let mut data = Vec::with_capacity(len as usize);
+    File::open(path)
+        .ok()?
+        .take(MAX + 1)
+        .read_to_end(&mut data)
+        .ok()?;
+    (data.len() as u64 == len && data.starts_with(b"%PDF-")).then_some(data)
+}
+
+fn identity(code: &str, bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut key = code.to_owned();
+    for byte in Sha256::digest(bytes).iter() {
+        let _ = write!(key, "{byte:02x}");
+    }
+    key
+}
+
+impl Library {
+    fn manifest(&mut self) -> Option<Vec<u8>> {
+        let mut cache = HashMap::new();
+        let mut paths = BTreeMap::new();
+        let mut names = BTreeMap::new();
+        for course in &COURSES {
+            let dir = directory(course.0)?;
+            for entry in fs::read_dir(dir).ok()?.flatten() {
+                let path = entry.path();
+                if !path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                {
+                    continue;
+                }
+                let Some((len, time)) = metadata(&path) else {
+                    continue;
+                };
+                let id = match self.cache.get(&path) {
+                    Some((size, modified, id)) if (*size, *modified) == (len, time) => id.clone(),
+                    _ => {
+                        let Some(data) = load(&path) else { continue };
+                        identity(course.0, &data)
+                    }
+                };
+                cache.insert(path.clone(), (len, time, id.clone()));
+                names.insert(id.clone(), entry.file_name().to_string_lossy().into_owned());
+                paths.insert(id, path);
+            }
+        }
+        self.cache = cache;
+        self.paths = paths;
+        serde_json::to_vec(&names).ok()
+    }
+
+    // LIST is one byte. GET and PUT use a fixed 9-byte subject + 64 hex digest.
+    // File names supplied by the peer are never used for path construction.
+    pub fn reply(&mut self, request: &[u8]) -> Option<Vec<u8>> {
+        if request == b"L" {
+            return self.manifest();
+        }
+        let id = std::str::from_utf8(request.get(1..74)?).ok()?;
+        let code = id.get(..9)?;
+        let hash = id.get(9..)?;
+        if !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let dir = directory(code)?;
+        match request[0] {
+            b'G' if request.len() == 74 => {
+                let path = self.paths.get(id)?;
+                if path.parent() != Some(dir.as_path()) {
+                    return None;
+                }
+                let pdf = load(path)?;
+                // The file may have changed since the manifest was prepared.
+                if identity(code, &pdf) != id {
+                    return None;
+                }
+                Some(pdf)
+            }
+            b'P' => {
+                let pdf = &request[74..];
+                if pdf.len() as u64 > MAX || !pdf.starts_with(b"%PDF-") || identity(code, pdf) != id
+                {
+                    return None;
+                }
+                if let Some(existing) = self.paths.get(id) {
+                    if load(existing).as_deref() == Some(pdf) {
+                        return Some(b"OK".to_vec());
+                    }
+                }
+                let mut dest = dir.join(format!("{hash}.pdf"));
+                if dest.try_exists().ok()? {
+                    if load(&dest).as_deref() == Some(pdf) {
+                        return Some(b"OK".to_vec());
+                    }
+                    dest = dir.join(format!("{hash}-{}.pdf", phoenix_study::token()));
+                }
+                // Publish only a complete file. A hard link fails if the destination already exists.
+                let temp = dir.join(format!("{}.part", phoenix_study::token()));
+                let mut file = File::create_new(&temp).ok()?;
+                let result = file.write_all(pdf).and_then(|_| file.sync_all());
+                drop(file);
+                let published = result.and_then(|_| fs::hard_link(&temp, &dest));
+                let _ = fs::remove_file(&temp);
+                published.ok()?;
+                self.paths.insert(id.to_owned(), dest);
+                Some(b"OK".to_vec())
+            }
+            _ => None,
+        }
+    }
+}

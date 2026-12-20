@@ -7,6 +7,7 @@ edition = "2021"
 embed-resource = "3"
 
 [dependencies]
+sha2 = "=0.11.3"
 phoenix-study = { path = "../study" }
 chrono = "0.4"
 serde = { version = "1", features = ["derive"] }

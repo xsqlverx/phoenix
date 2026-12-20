@@ -19,9 +19,11 @@ internal val hm: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", java.u
 internal data class Entry(
     val title: String, val date: String, val time: String,
     val id: String = token(), val done: Boolean = false, val rev: Long = 1,
-    val stamp: String = token(), val kind: String = "", val subject: String = ""
+    val stamp: String = token(), val kind: String = "", val subject: String = "",
+    val minutes: Int = 45
 ) {
     init {
+        require(minutes in 1..720)
         require(kind in listOf("", "class", "deadline", "assignment", "lab", "submission", "exam", "holiday", "predicted", "confirmed", "academic") && (kind.isEmpty() || subject.isNotBlank()))
         require(subject.length <= 32 && subject.none { it.isISOControl() })
         require(title.isNotBlank() && title.length <= 80 && title.none { it.isISOControl() })
@@ -36,7 +38,7 @@ internal data class Entry(
     }
     fun toggle() = copy(done = !done, rev = rev + 1, stamp = token())
     fun json(): JSONObject = JSONObject().put("title", title).put("date", date).put("time", time)
-        .put("id", id).put("done", done).put("rev", rev).put("stamp", stamp).put("kind", kind).put("subject", subject)
+        .put("id", id).put("done", done).put("rev", rev).put("stamp", stamp).put("kind", kind).put("subject", subject).put("minutes", minutes)
 }
 
 internal data class Agenda(val entries: List<Entry> = emptyList()) {
@@ -77,7 +79,7 @@ internal data class Agenda(val entries: List<Entry> = emptyList()) {
                 val e = a.getJSONObject(i)
                 Entry(e.getString("title"), e.getString("date"), e.getString("time"),
                     e.getString("id"), e.getBoolean("done"), e.getLong("rev"), e.getString("stamp"),
-                    e.optString("kind", ""), e.optString("subject", ""))
+                    e.optString("kind", ""), e.optString("subject", ""), e.optInt("minutes",45))
             }))
         }
         internal fun cipher(mode: Int, key: String, nonce: ByteArray, aad: ByteArray): Cipher {
@@ -88,10 +90,13 @@ internal data class Agenda(val entries: List<Entry> = emptyList()) {
                 updateAAD(aad)
             }
         }
-        fun open(data: ByteArray, key: String, aad: ByteArray = "PhoenixStudy/1".toByteArray()): Agenda {
+        fun open(data: ByteArray, key: String, aad: ByteArray = "PhoenixStudy/1".toByteArray()): Agenda =
+            parse(decode(data,key,aad))
+
+        fun decode(data:ByteArray,key:String,aad:ByteArray):JSONObject {
             require(data.size in 28..LIMIT)
             val plain = cipher(Cipher.DECRYPT_MODE, key, data.copyOf(12), aad).doFinal(data, 12, data.size - 12)
-            return parse(JSONObject(plain.decodeToString()))
+            return JSONObject(plain.decodeToString())
         }
     }
 }

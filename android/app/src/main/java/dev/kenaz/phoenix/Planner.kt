@@ -35,6 +35,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 
+internal typealias EditorCommit = (String?, (Study) -> Study) -> Unit
 internal typealias Commit = (String, (Study) -> Study) -> Unit
 private fun Context.notice(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
 
@@ -68,12 +69,13 @@ internal fun StudyApp() {
             Modifier.safeDrawingPadding().padding(32.dp))
         return
     }
-    fun commit(message: String, transform: (Study) -> Study) {
+    fun persist(message: String, suggestionId:String?, transform: (Study) -> Study) {
         if (busy) return
         busy = true
         scope.launch {
             try {
                 Link.update(context, transform)
+                suggestionId?.let{context.reviewed(it)}
                 if (message.isNotBlank()) context.notice(message)
             } catch (_: Exception) {
                 context.notice("Could not save. Check the entry, file or code. Your plan is unchanged.")
@@ -82,7 +84,8 @@ internal fun StudyApp() {
             if (Link.current.value?.host?.isNotEmpty() == true) Link.sync(context)
         }
     }
-    Phoenix(data, clock, busy, ::commit)
+    Phoenix(data,clock,busy,{message,transform->persist(message,null,transform)},
+        {id,transform->persist("Saved locally",id,transform)})
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -171,13 +174,15 @@ internal fun Devices(data: Study, busy: Boolean, close: () -> Unit, commit: Comm
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Unit, commit: Commit) {
+internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Unit, commit: EditorCommit) {
     val context = LocalContext.current
     var date by remember { mutableStateOf(edit?.let { LocalDate.parse(it.date) } ?: start) }
     var time by remember { mutableStateOf(edit?.time ?: LocalTime.now().plusHours(1).format(hm)) }
     var title by remember { mutableStateOf(edit?.title ?: "") }
     var kind by remember { mutableStateOf(edit?.kind ?: "") }
     var subject by remember { mutableStateOf(edit?.subject ?: "") }
+    var suggestionId by remember{mutableStateOf<String?>(null)}
+    var minutes by remember { mutableStateOf((edit?.minutes?:45).toString()) }
     var weeks by remember { mutableStateOf("1") }
     val subjects = remember(data.agenda) { (semester.map{it.code}+data.agenda.entries.map { it.subject }.filter(String::isNotBlank)).distinct() }
     val shape = RoundedCornerShape(18.dp)
@@ -185,7 +190,15 @@ internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Un
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            if(edit==null)Candidate{k,d,s->kind=k;date=d;subject=s;title=k.replaceFirstChar{it.uppercase()}}
+            if(edit==null)Candidate(suggestionId){item->
+                suggestionId=item?.id
+                if(item!=null){
+                    kind=item.kind
+                    date=item.date
+                    subject=item.code
+                    if(title.isBlank())title=kind.replaceFirstChar{it.uppercase()}
+                }
+            }
             Text(if(edit==null) "New session" else "Edit session", fontSize = 30.sp,fontWeight = FontWeight.Light)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("" to "Task","class" to "S2 class","deadline" to "Deadline","assignment" to "Assignment","lab" to "Lab record","submission" to "Submission","exam" to "Exam","holiday" to "Holiday","predicted" to "Predicted topic","confirmed" to "Confirmed topic").forEach { (id,label) ->
@@ -200,6 +213,17 @@ internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Un
                 OutlinedTextField(subject,{subject=it.take(32)},singleLine=true,shape=shape,modifier=Modifier.fillMaxWidth(),label={Text("Subject")})
                 if(subjects.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     items(subjects){s->AssistChip(onClick={subject=s},label={Text(s)})}
+                }
+                if(kind=="class"){
+                    OutlinedTextField(minutes,{minutes=it.filter{ch->ch in '0'..'9'}.take(3)},
+                        keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Number),
+                        singleLine=true,shape=shape,label={Text("Duration in minutes")})
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                        listOf(45,90,135,180).forEach{n->
+                            FilterChip(minutes==n.toString(),{minutes=n.toString()},{Text("$n min")})
+                        }
+                    }
+                    Text("Enter each uninterrupted block separately to keep breaks free.",fontSize=12.sp)
                 }
                 if(kind=="class" && edit==null) OutlinedTextField(weeks,{weeks=it.filter(Char::isDigit).take(2)},singleLine=true,shape=shape,label={Text("Weekly classes (1–24)")})
             }
@@ -216,13 +240,28 @@ internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Un
                     context.notice("Choose 1–24 weeks within 2000–2099.")
                     return@Button
                 }
-                val row=Entry(title.trim().ifBlank{"Lecture"},date.toString(),time,kind=kind,subject=if(kind.isEmpty()) "" else subject.trim())
-                commit("Saved locally"){old->
+                val length=if(kind=="class")minutes.toIntOrNull()?:0 else 45
+                if(length !in 1..720){
+                    context.notice("Choose a duration of 1–720 minutes.")
+                    return@Button
+                }
+                val row=Entry(title.trim().ifBlank{"Lecture"},date.toString(),time,minutes=length,kind=kind,subject=if(kind.isEmpty()) "" else subject.trim())
+                // Do not consume two distinct alerts if their generic titles coincide.
+                val reviewedId=suggestionId
+                if(reviewedId!=null && data.agenda.entries.any{
+                    it.kind==row.kind && it.subject==row.subject && it.date==row.date &&
+                        it.time==row.time && it.title==row.title
+                }){
+                    context.notice("Already scheduled. Change the title or dismiss the duplicate.")
+                    return@Button
+                }
+                commit(reviewedId){old->
                     val agenda=if(edit==null) old.agenda.schedule(row,n) else {
                         val current=old.agenda.entries.first { it.id==edit.id }
                         check(current.stamp==edit.stamp)
                         old.agenda.merge(Agenda(listOf(row.copy(id=edit.id,done=edit.done,rev=edit.rev+1))))
                     }
+                    if(reviewedId!=null)check(agenda!=old.agenda)
                     old.copy(agenda=agenda)
                 }
                 close()
