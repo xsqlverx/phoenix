@@ -49,6 +49,25 @@ import kotlin.math.sin
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val report = (application as PhoenixApplication).report
+        val details = runCatching { report.readText() }.getOrNull()
+        if (!details.isNullOrBlank()) {
+            val panel = android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(48, 96, 48, 96)
+            }
+            panel.addView(android.widget.TextView(this).apply {
+                text = "Phoenix 0.3.1 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                textSize = 17f
+                setTextIsSelectable(true)
+            })
+            panel.addView(android.widget.Button(this).apply {
+                text = "Retry calendar"
+                setOnClickListener { if (report.delete()) recreate() }
+            })
+            setContentView(android.widget.ScrollView(this).apply { addView(panel) })
+            return
+        }
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Color(0xffc69aff),onPrimary=Color(0xff29054d),secondaryContainer=Color(0xff5714b1),surface=Color(0xff141019))) {
@@ -71,7 +90,7 @@ private val rim = Brush.linearGradient(listOf(Color(0x98ffffff), Color(0x18fffff
 
 @Composable
 internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
-    var active by rememberSaveable { mutableIntStateOf(0) }
+    var active by rememberSaveable { mutableIntStateOf(1) }
     var selected by rememberSaveable { mutableStateOf(now.toLocalDate().toEpochDay()) }
     var devices by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }

@@ -11,16 +11,17 @@ android {
         applicationId = "dev.kenaz.phoenix"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.0"
+        versionCode = 6
+        versionName = "0.3.1"
     }
 
     buildTypes {
         release {
-            applicationIdSuffix = ".calendar"
+            applicationIdSuffix = ".calendar.recovery"
             signingConfig = signingConfigs.getByName("debug")
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // Keep readable frames for the on-device recovery screen.
+            isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }

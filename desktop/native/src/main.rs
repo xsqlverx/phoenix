@@ -525,9 +525,16 @@ fn main() -> Result<()> {
         } else {
             let mutex = CreateMutexW(None, false, w!("Local\\PhoenixStudy.v1"))?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix")) {
+                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix 0.3.1")) {
                     let _ = ShowWindow(other, SW_RESTORE);
                     let _ = SetForegroundWindow(other);
+                } else {
+                    MessageBoxW(
+                        None,
+                        w!("Another Phoenix version is still running. Right-click its tray icon to quit, then open Phoenix 0.3.1 again. Closing its window only hides it."),
+                        w!("Phoenix 0.3.1"),
+                        MB_OK | MB_ICONINFORMATION,
+                    );
                 }
                 return Ok(());
             }
@@ -550,8 +557,8 @@ fn main() -> Result<()> {
                 renderer: None,
                 start: Instant::now(),
                 changed: -1.,
-                from: 0.,
-                active: 0,
+                from: if benchmarking { 0. } else { 1. },
+                active: if benchmarking { 0 } else { 1 },
                 ready: false,
                 motion: animations != 0 && data.motion,
                 system_motion: animations != 0,
@@ -588,7 +595,7 @@ fn main() -> Result<()> {
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Phoenix"),
+            w!("Phoenix 0.3.1"),
             WS_OVERLAPPEDWINDOW,
             (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
             (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
