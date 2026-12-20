@@ -128,6 +128,9 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RUN: ${{ inputs.publish_run }}
     steps:
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'build-tools;36.0.0'
       - name: Validate source and publish verified binaries
         run: |
           set -euo pipefail
@@ -137,7 +140,6 @@ jobs:
           sha=$(jq -r .head_sha run.json)
           gh run download "$RUN" -n Phoenix-Android -D android
           gh run download "$RUN" -n Phoenix-Native -D native
-          sdkmanager "build-tools;36.0.0"
           tools="$ANDROID_HOME/build-tools/36.0.0"
           apk=android/app-release.apk
           "$tools/apksigner" verify --print-certs "$apk" | tee cert
