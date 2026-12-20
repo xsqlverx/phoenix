@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(48, 96, 48, 96)
             }
             panel.addView(android.widget.TextView(this).apply {
-                text = "Phoenix 0.4.2 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                text = "Phoenix 0.4.3 closed unexpectedly\n\n$details\n\nThis report stays on your device."
                 textSize = 17f
                 setTextIsSelectable(true)
             })
