@@ -2,6 +2,10 @@ package dev.kenaz.phoenix
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -128,15 +132,54 @@ internal fun Study.saveAcademic(index:Int,old:Entry?,v:List<String>,stamp:String
     return copy(agenda=agenda.merge(Agenda(listOf(row))))
 }
 
+private fun Modifier.reveal(progress:State<Float>, delay:Float=0f)=graphicsLayer {
+    val t=((progress.value-delay)/.62f).coerceIn(0f,1f)
+    val remaining=(1f-t)*(1f-t)*(1f-t)
+    alpha=1f-remaining
+    translationY=18.dp.toPx()*remaining
+}
+
 @Composable
-private fun Meter(h:Hours,height:Int) {
-    Box(Modifier.fillMaxWidth().height(height.dp).clip(pill).background(Color(0x1affffff))){
-        Box(Modifier.fillMaxHeight().fillMaxWidth(h.ratio.coerceIn(0f,1f)).clip(pill)
-            .background(if(h.gap>0)peach else lilac))
+private fun Meter(h:Hours,height:Int,motion:Boolean) {
+    val fraction=animateFloatAsState(h.ratio.coerceIn(0f,1f),tween(if(motion)380 else 0),label="Hours")
+    val tint=animateColorAsState(if(h.gap>0)peach else lilac,tween(if(motion)260 else 0),label="Attendance threshold")
+    Canvas(Modifier.fillMaxWidth().height(height.dp).clip(pill).background(Color(0x1affffff))){
+        val width=size.width*fraction.value
+        if(width>0f)drawRoundRect(tint.value,size=Size(width,size.height),cornerRadius=CornerRadius(size.height/2))
     }
 }
 
-// Cache all paths at the actual screen width. There is no frame loop behind this screen.
+// Keep the paths in a separate layer. Only its transform changes during the drift.
+@Composable
+private fun WaveLayer(modifier:Modifier,active:Boolean){
+    val drift=if(active){
+        rememberInfiniteTransition(label="S2 wave").animateFloat(
+            initialValue=0f,targetValue=1f,
+            animationSpec=infiniteRepeatable(tween(4600,easing=FastOutSlowInEasing),RepeatMode.Reverse),
+            label="Wave drift")
+    }else null
+    Box(modifier.graphicsLayer {
+        val t=drift?.value?:0f
+        transformOrigin=TransformOrigin(.75f,.55f)
+        scaleX=1f+.10f*t
+        scaleY=1f+.14f*t
+        rotationZ=-3f*t
+        translationY=-8.dp.toPx()*t
+    }.semesterWave())
+}
+
+@Composable
+private fun Score(value:String,motion:Boolean,size:Int,modifier:Modifier=Modifier,tint:Color=Color.White){
+    AnimatedContent(value,modifier,transitionSpec={
+        if(!motion) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+        else (fadeIn(tween(190))+slideInVertically(tween(240)){it/4}) togetherWith
+            (fadeOut(tween(110))+slideOutVertically(tween(160)){-it/4})
+    },label="Academic value"){number->
+        Text(number,fontSize=size.sp,fontWeight=FontWeight.Light,color=tint,
+            letterSpacing=if(size==48)(-2).sp else 0.sp)
+    }
+}
+
 private fun Modifier.semesterWave()=drawWithCache {
     val x=size.width/392f
     val y=size.height/185f
@@ -162,14 +205,27 @@ private fun Modifier.semesterWave()=drawWithCache {
 internal fun Semester(data:Study,now:LocalDateTime,busy:Boolean,close:()->Unit,commit:Commit){
     var selected by rememberSaveable{mutableIntStateOf(-1)}
     val scroll=rememberLazyListState()
+    val motion=data.motion && android.animation.ValueAnimator.areAnimatorsEnabled()
+    val entry=remember{Animatable(if(motion)0f else 1f)}
+    LaunchedEffect(motion){
+        if(motion)entry.animateTo(1f,tween(530,easing=LinearEasing)) else entry.snapTo(1f)
+    }
+    val intro=entry.asState()
+    val headerVisible by remember{derivedStateOf{scroll.firstVisibleItemIndex==0}}
     val rows=data.agenda.entries
     val records=remember(rows){semester.map{fields(it.record(rows))}}
     val grades=remember(records){semester.mapIndexedNotNull{i,c->c.points(records[i])?.times(c.weight)}}
     fun back(){if(selected<0)close() else selected=-1}
     BackHandler{back()}
     Surface(Modifier.fillMaxSize(),color=Color(0xff050507),contentColor=Color(0xfffaf9ff)){
-        Crossfade(selected,Modifier.safeDrawingPadding(),animationSpec=androidx.compose.animation.core.tween(if(data.motion)220 else 0),label="Subject"){
-            index->
+        AnimatedContent(selected,Modifier.fillMaxSize().safeDrawingPadding(),transitionSpec={
+            if(!motion) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+            else {
+                val direction=if(targetState<0)-1 else 1
+                (fadeIn(tween(220))+slideInHorizontally(tween(310)){direction*it/6}) togetherWith
+                    (fadeOut(tween(160))+slideOutHorizontally(tween(230)){-direction*it/10})
+            }
+        },label="Subject"){index->
             if(index<0){
                 Column {
                     Row(Modifier.fillMaxWidth().padding(start=20.dp,end=12.dp,top=6.dp),verticalAlignment=Alignment.CenterVertically){
@@ -179,21 +235,23 @@ internal fun Semester(data:Study,now:LocalDateTime,busy:Boolean,close:()->Unit,c
                     }
                     LazyColumn(state=scroll,contentPadding=PaddingValues(bottom=26.dp)){
                         item{
-                            Column(Modifier.fillMaxWidth().semesterWave().padding(22.dp,18.dp)){
-                                Text("Academics",fontSize=34.sp,letterSpacing=(-1.5).sp)
-                                Text("AISAT   /   CSE 2026",color=soft,fontSize=12.sp)
-                                Spacer(Modifier.height(22.dp))
-                                Row(verticalAlignment=Alignment.Bottom){
-                                    Text(if(grades.size==7)String.format(Locale.ROOT,"%.2f",grades.sum()/22) else "—",
-                                        fontSize=48.sp,fontWeight=FontWeight.Light,letterSpacing=(-2).sp)
-                                    Text("  / 10",Modifier.padding(bottom=8.dp),color=soft)
+                            Box(Modifier.fillMaxWidth().reveal(intro)){
+                                WaveLayer(Modifier.matchParentSize(),motion && headerVisible && selected<0)
+                                Column(Modifier.fillMaxWidth().padding(22.dp,18.dp)){
+                                    Text("Academics",fontSize=34.sp,letterSpacing=(-1.5).sp)
+                                    Text("AISAT   /   CSE 2026",color=soft,fontSize=12.sp)
+                                    Spacer(Modifier.height(22.dp))
+                                    Row(verticalAlignment=Alignment.Bottom){
+                                        Score(if(grades.size==7)String.format(Locale.ROOT,"%.2f",grades.sum()/22) else "—",motion,48)
+                                        Text("  / 10",Modifier.padding(bottom=8.dp),color=soft)
+                                    }
+                                    Text(if(grades.size==7)"Projected SGPA" else "Projected SGPA  ·  ${grades.size}/7 graded",
+                                        color=soft,fontSize=12.sp)
                                 }
-                                Text(if(grades.size==7)"Projected SGPA" else "Projected SGPA  ·  ${grades.size}/7 graded",
-                                    color=soft,fontSize=12.sp)
                             }
                         }
                         item{
-                            Row(Modifier.fillMaxWidth().padding(20.dp,10.dp),verticalAlignment=Alignment.CenterVertically){
+                            Row(Modifier.fillMaxWidth().reveal(intro,.07f).padding(20.dp,10.dp),verticalAlignment=Alignment.CenterVertically){
                                 Text("Subjects",Modifier.weight(1f),fontSize=18.sp,fontWeight=FontWeight.Medium)
                                 Text("Attendance",color=soft,fontSize=12.sp)
                             }
@@ -201,7 +259,7 @@ internal fun Semester(data:Study,now:LocalDateTime,busy:Boolean,close:()->Unit,c
                         items(order.size){n->
                             val i=order[n]
                             val h=hoursOf(records[i])
-                            Row(Modifier.fillMaxWidth().clickable{selected=i}.padding(20.dp,13.dp),
+                            Row(Modifier.fillMaxWidth().reveal(intro,.1f+n*.04f).clickable{selected=i}.padding(20.dp,13.dp),
                                 horizontalArrangement=Arrangement.spacedBy(12.dp),verticalAlignment=Alignment.CenterVertically){
                                 val shape=RoundedCornerShape(14.dp)
                                 Box(Modifier.size(40.dp).background(glass,shape).border(1.dp,edge,shape),contentAlignment=Alignment.Center){
@@ -215,7 +273,7 @@ internal fun Semester(data:Study,now:LocalDateTime,busy:Boolean,close:()->Unit,c
                                     Text(if(h.held==0)"—" else String.format(Locale.ROOT,"%.1f%%",100*h.ratio),
                                         color=if(h.gap>0)peach else Color.White,fontSize=14.sp)
                                     Spacer(Modifier.height(5.dp))
-                                    Box(Modifier.width(46.dp)){Meter(h,3)}
+                                    Box(Modifier.width(46.dp)){Meter(h,3,motion)}
                                 }
                                 Text("›",color=soft,fontSize=20.sp)
                             }
@@ -223,7 +281,7 @@ internal fun Semester(data:Study,now:LocalDateTime,busy:Boolean,close:()->Unit,c
                         }
                     }
                 }
-            }else CoursePage(index,data,now,busy,{selected=-1},commit)
+            }else CoursePage(index,data,now,busy,motion,{selected=-1},commit)
         }
     }
 }
@@ -244,7 +302,7 @@ private fun Highlight(content:@Composable ColumnScope.()->Unit){
 }
 
 @Composable
-private fun CoursePage(i:Int,data:Study,now:LocalDateTime,busy:Boolean,back:()->Unit,commit:Commit){
+private fun CoursePage(i:Int,data:Study,now:LocalDateTime,busy:Boolean,motion:Boolean,back:()->Unit,commit:Commit){
     val c=semester[i]
     val row=c.record(data.agenda.entries)
     val v=fields(row)
@@ -263,69 +321,89 @@ private fun CoursePage(i:Int,data:Study,now:LocalDateTime,busy:Boolean,back:()->
             Text(names[i],fontSize=32.sp,lineHeight=37.sp,letterSpacing=(-1.2).sp)
             Text("${c.code}   ·   ${maxOf(c.weight,1)} cr"+if(v[0].isBlank())"" else "   ·   ${v[0]}",
                 Modifier.padding(top=5.dp,bottom=22.dp),color=soft,fontSize=13.sp)
-            Row(Modifier.fillMaxWidth().background(glass,pill).border(1.dp,edge,pill).padding(4.dp)){
+            val position=animateFloatAsState(tab.toFloat(),tween(if(motion)300 else 0),label="Glass selector")
+            Row(Modifier.fillMaxWidth().background(glass,pill).border(1.dp,edge,pill).padding(4.dp)
+                .clip(pill).drawBehind {
+                    val unit=size.width/3.35f
+                    val progress=position.value
+                    val leading=(progress+.35f*progress.coerceAtMost(1f))*unit
+                    val width=(1f+.35f*(1f-progress).coerceAtLeast(0f))*unit
+                    val left=if(layoutDirection==androidx.compose.ui.unit.LayoutDirection.Ltr)leading else size.width-leading-width
+                    drawRoundRect(Color(0x20ffffff),Offset(left,0f),Size(width,size.height),CornerRadius(size.height/2))
+                }){
                 listOf("Attendance","Marks","Planner").forEachIndexed{n,label->
                     Box(Modifier.weight(if(n==0)1.35f else 1f).heightIn(min=44.dp).clip(pill)
-                        .background(if(tab==n)Color(0x20ffffff)else Color.Transparent)
                         .clickable{tab=n}.padding(3.dp),contentAlignment=Alignment.Center){
                         Text(label,fontSize=13.sp,color=if(tab==n)Color.White else soft)
                     }
                 }
             }
             Spacer(Modifier.height(18.dp))
-            when(tab){
-                0->{
-                    Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
-                        Text("Attendance",Modifier.weight(1f),fontSize=18.sp)
-                        if(previous!=null&&row?.stamp==previous.second)TextButton(enabled=!busy,onClick={
-                            commit("Hour undone"){it.saveAcademic(i,row,previous.first)}
-                        }){Text("Undo last hour")}
-                    }
-                    Highlight{
-                        Row(verticalAlignment=Alignment.CenterVertically){
-                            Text(if(h.held==0)"—" else String.format(Locale.ROOT,"%.1f%%",100*h.ratio),
-                                Modifier.weight(1f),fontSize=38.sp,fontWeight=FontWeight.Light,color=if(h.gap>0)peach else Color.White)
-                            Text("${h.present} / ${h.held} h",color=soft)
-                        }
-                        Meter(h,6)
-                        Text(when{
-                            h.held==0->"Enter your totals in Edit course or log an hour below."
-                            h.gap>0->h.hint
-                            else->"At or above 75%   ·   ${-h.gap/3} h buffer"
-                        },fontSize=14.sp,color=if(h.gap>0)peach else Color.White)
-                    }
-                    Row(Modifier.padding(vertical=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
-                        listOf(true,false).forEach{attended->
-                            Button(onClick={
-                                val next=h.logged(v,attended)
-                                val stamp=java.util.UUID.randomUUID().toString().replace("-","")
-                                undo=v to stamp
-                                commit(""){it.saveAcademic(i,row,next,stamp)}
-                            },modifier=Modifier.weight(1f).heightIn(min=50.dp),enabled=!busy&&h.held<9999,
-                                colors=ButtonDefaults.buttonColors(containerColor=if(attended)violet else Color(0xff1c1922),contentColor=Color.White)){
-                                Text(if(attended)"+ Attended" else "+ Missed")
+            AnimatedContent(tab,transitionSpec={
+                if(!motion) (EnterTransition.None togetherWith ExitTransition.None).using(null)
+                else {
+                    val direction=if(targetState>initialState)1 else -1
+                    ((fadeIn(tween(180))+slideInHorizontally(tween(260)){direction*it/9}) togetherWith
+                        (fadeOut(tween(110))+slideOutHorizontally(tween(150)){-direction*it/12}))
+                        .using(SizeTransform{_,_->tween(260)})
+                }
+            },label="Course section"){section->
+                Column(Modifier.fillMaxWidth()){
+                    when(section){
+                        0->{
+                            Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically){
+                                Text("Attendance",Modifier.weight(1f),fontSize=18.sp)
+                                if(previous!=null&&row?.stamp==previous.second)TextButton(enabled=!busy,onClick={
+                                    commit("Hour undone"){it.saveAcademic(i,row,previous.first)}
+                                }){Text("Undo last hour")}
                             }
+                            Highlight{
+                                Row(verticalAlignment=Alignment.CenterVertically){
+                                    Score(if(h.held==0)"—" else String.format(Locale.ROOT,"%.1f%%",100*h.ratio),
+                                        motion,38,Modifier.weight(1f),if(h.gap>0)peach else Color.White)
+                                    Text("${h.present} / ${h.held} h",color=soft)
+                                }
+                                Meter(h,6,motion)
+                                Text(when{
+                                    h.held==0->"Enter your totals in Edit course or log an hour below."
+                                    h.gap>0->h.hint
+                                    else->"At or above 75%   ·   ${-h.gap/3} h buffer"
+                                },fontSize=14.sp,color=if(h.gap>0)peach else Color.White)
+                            }
+                            Row(Modifier.padding(vertical=18.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                listOf(true,false).forEach{attended->
+                                    Button(onClick={
+                                        val next=h.logged(v,attended)
+                                        val stamp=java.util.UUID.randomUUID().toString().replace("-","")
+                                        undo=v to stamp
+                                        commit(""){it.saveAcademic(i,row,next,stamp)}
+                                    },modifier=Modifier.weight(1f).heightIn(min=50.dp),enabled=!busy&&h.held<9999,
+                                        colors=ButtonDefaults.buttonColors(containerColor=if(attended)violet else Color(0xff1c1922),contentColor=Color.White)){
+                                        Text(if(attended)"+ Attended" else "+ Missed")
+                                    }
+                                }
+                            }
+                            Fact("Attended","${h.present} h")
+                            Fact("Missed","${h.held-h.present} h")
+                            Fact("Duty leave included",if(v[3].isBlank())"—" else "${v[3]} h")
                         }
+                        1->{
+                            Highlight{
+                                Text(if(c.weight==0)"Internal assessment" else "Projected grade points",color=soft)
+                                Score(if(c.weight==0)v[4].ifBlank{"—"} else c.points(v)?.toString()?:"—",motion,42)
+                            }
+                            Fact("Internal marks","${v[4].ifBlank{"—"}} / ${c.cia}")
+                            if(c.weight>0){
+                                Fact("Expected exam marks","${v[5].ifBlank{"—"}} / ${100-c.cia}")
+                                if(c.points(v)!=null)Fact("Total","${v[4].toInt()+v[5].toInt()} / 100")
+                            }
+                            Text(if(c.weight==0)"Excluded from SGPA." else "Projection assumes exam eligibility.",
+                                Modifier.padding(top=18.dp),fontSize=13.sp,color=soft)
+                            TextButton(onClick={edit=true},enabled=!busy){Text("Edit marks")}
+                        }
+                        else->CoursePlanner(c,data,now,busy,commit)
                     }
-                    Fact("Attended","${h.present} h")
-                    Fact("Missed","${h.held-h.present} h")
-                    Fact("Duty leave included",if(v[3].isBlank())"—" else "${v[3]} h")
                 }
-                1->{
-                    Highlight{
-                        Text(if(c.weight==0)"Internal assessment" else "Projected grade points",color=soft)
-                        Text(if(c.weight==0)v[4].ifBlank{"—"} else c.points(v)?.toString()?:"—",fontSize=42.sp,fontWeight=FontWeight.Light)
-                    }
-                    Fact("Internal marks","${v[4].ifBlank{"—"}} / ${c.cia}")
-                    if(c.weight>0){
-                        Fact("Expected exam marks","${v[5].ifBlank{"—"}} / ${100-c.cia}")
-                        if(c.points(v)!=null)Fact("Total","${v[4].toInt()+v[5].toInt()} / 100")
-                    }
-                    Text(if(c.weight==0)"Excluded from SGPA." else "Projection assumes exam eligibility.",
-                        Modifier.padding(top=18.dp),fontSize=13.sp,color=soft)
-                    TextButton(onClick={edit=true},enabled=!busy){Text("Edit marks")}
-                }
-                else->CoursePlanner(c,data,now,busy,commit)
             }
         }
     }
