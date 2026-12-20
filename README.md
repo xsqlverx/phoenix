@@ -12,7 +12,13 @@ Use **Phoenix-Native** on Windows and **Phoenix-Android-preview** on Android fro
 
 ## AISAT CSE semester 2 · Phase 2 source preview
 
-The changes below require matching Android and native Windows builds. The 0.4.2 Android release predates this source preview. Keep your current installation and encrypted backup. Android preview signing keys are temporary and a new runner build may be unable to update an existing app. Backups contain calendar and academic entries. Keep PDFs separately. Group settings and pending suggestions stay on the phone.
+## Stable releases from 0.5.0
+
+Install the matching Android and native Windows files from [Releases](https://github.com/xsqlverx/phoenix/releases/latest). Quit the old desktop tray process first. Today suggests one task when you choose a window. Each device remembers its preferred minutes locally. Class and exam times limit the available window.
+
+Keep your Android preview installed. In its Devices sheet, pair with your own PC if necessary, sync and export an encrypted .phx backup. Keep the matching pairing code private. In the new Phoenix app, enter that code under Devices, choose Import and merge, then pair and sync. Check your calendar and S2 records before disconnecting the old preview. Copy PDFs separately. Local settings and pending suggestions stay in the preview.
+
+Future Android releases keep dev.kenaz.phoenix.stable and the pinned signing certificate. Increase both versionCode and versionName and the matching workflow assertion. Publish the signed artifact as Phoenix-X.Y.Z.apk under vX.Y.Z. Today checks GitHub periodically on entry. Devices also offers a manual check. Android requires approval to install each update.
 
 Open **S2** on either device. Choose the subject, enter faculty, total credited attendance including duty leave, hours held, duty leave, CIA and expected ESE. Save before switching subjects. The standard attendance projection uses 75% without individual relaxations. GP assumes exam eligibility and requires 40% of ESE and 50% overall. SGPA waits for all seven graded courses (22 credits). Health and Wellness earns one credit outside SGPA. Enter whole marks and hours. Concurrent edits to the same course follow the calendar revision rule.
 

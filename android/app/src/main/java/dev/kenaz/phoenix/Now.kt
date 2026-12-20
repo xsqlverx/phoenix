@@ -1,6 +1,9 @@
 package dev.kenaz.phoenix
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -31,12 +34,12 @@ internal fun NowCard(rows:List<Entry>, now:LocalDateTime, open:(Entry)->Unit){
     val prefs=LocalContext.current.getSharedPreferences("now",0)
     var budget by remember { mutableIntStateOf(prefs.getInt("minutes",15)) }
     var index by remember(rows,budget){mutableIntStateOf(0)}
-    var paused by remember {mutableStateOf(false)}
+    var paused by rememberSaveable {mutableStateOf(true)}
     val (gap,choices)=remember(rows,now.withSecond(0).withNano(0),budget){pickNow(rows,now,budget)}
     val task=choices.getOrNull(index%choices.size.coerceAtLeast(1))
     Column(Modifier.fillMaxWidth().background(Color(0xe52a104e),RoundedCornerShape(24.dp)).padding(16.dp)){
         Text("What should I do now?",fontSize=21.sp)
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(8.dp)){
             for(n in listOf(5,15,30,60)) FilterChip(budget==n,{
                 prefs.edit().putInt("minutes",n).apply()
                 budget=n
@@ -44,7 +47,7 @@ internal fun NowCard(rows:List<Entry>, now:LocalDateTime, open:(Entry)->Unit){
             },{Text("$n min")})
         }
         when {
-            paused->Text("Enjoy your break. Come back whenever you like.")
+            paused->Text("Your time is yours. Pick a window when you’re ready.")
             gap<5->Text("Class or exam time. Leave this for later.")
             task==null->Text(if(rows.isEmpty()) "Add a session or sync from Devices." else "Nothing needs your time right now.")
             else->{
@@ -57,6 +60,6 @@ internal fun NowCard(rows:List<Entry>, now:LocalDateTime, open:(Entry)->Unit){
                 }
             }
         }
-        TextButton({paused=!paused}){Text(if(paused)"Resume" else "Take a break")}
+        TextButton({paused=!paused}){Text(if(paused)"Show suggestion" else "Take a break")}
     }
 }

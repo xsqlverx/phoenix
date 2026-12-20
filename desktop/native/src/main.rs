@@ -78,10 +78,14 @@ impl State {
     }
     unsafe fn arrange(&mut self, hwnd: HWND) {
         let mut r = RECT::default();
-        if self.active == 1 && GetClientRect(hwnd, &mut r).is_ok() {
+        if self.active <= 1 && GetClientRect(hwnd, &mut r).is_ok() {
             let scale = 96. / GetDpiForWindow(hwnd) as f32;
-            self.calendar
-                .layout(r.right as f32 * scale, r.bottom as f32 * scale, &self.data);
+            let (w,h)=(r.right as f32 * scale, r.bottom as f32 * scale);
+            if self.active == 0 {
+                self.calendar.home(w,h,&self.data);
+            } else {
+                self.calendar.layout(w,h,&self.data);
+            }
             if let Some(renderer) = &self.renderer {
                 renderer.clear_labels();
             }
@@ -232,6 +236,17 @@ unsafe fn interact(hwnd: HWND, action: Action) {
         state(|s| {
             if s.modal || s.bench {
                 return;
+            }
+            if s.active == 0 && matches!(action, Action::Edit(_) | Action::Add) {
+                s.active = 1;
+                s.from = 1.;
+                s.calendar.reset();
+                s.calendar.select(chrono::Local::now().date_naive());
+                if let Action::Edit(i) = action {
+                    if let Some(day) = s.data.agenda.entries.get(i).and_then(|e| e.date.parse().ok()) {
+                        s.calendar.select(day);
+                    }
+                }
             }
             if let Err(e) = s.calendar.act(action, &mut s.data) {
                 s.calendar.feedback(e);
@@ -399,7 +414,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             let mut hit = Action::None;
             state(|s| {
                 active = s.active;
-                if active == 1 {
+                if active <= 1 && !s.relayout {
                     hit = s.calendar.scene.hit(x, y);
                 }
             });
@@ -409,7 +424,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 }
                 let _ = PostMessageW(Some(hwnd), WM_APP + 7, WPARAM(0), LPARAM(0));
             } else if ((right - 203.0..=right - 115.).contains(&x) && (25.0..=59.).contains(&y))
-                || (active != 1
+                || (active > 1
                     && (right - 308.0..=right).contains(&x)
                     && (h * 0.54..=h * 0.54 + 130.).contains(&y))
             {
@@ -527,14 +542,14 @@ fn main() -> Result<()> {
         } else {
             let mutex = CreateMutexW(None, false, w!("Local\\PhoenixStudy.v1"))?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix 0.4.3")) {
+                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix 0.5.0")) {
                     let _ = ShowWindow(other, SW_RESTORE);
                     let _ = SetForegroundWindow(other);
                 } else {
                     MessageBoxW(
                         None,
-                        w!("Another Phoenix version is still running. Right-click its tray icon to quit, then open Phoenix 0.4.3 again. Closing its window only hides it."),
-                        w!("Phoenix 0.4.3"),
+                        w!("Another Phoenix version is still running. Right-click its tray icon to quit, then open Phoenix 0.5.0 again. Closing its window only hides it."),
+                        w!("Phoenix 0.5.0"),
                         MB_OK | MB_ICONINFORMATION,
                     );
                 }
@@ -559,8 +574,8 @@ fn main() -> Result<()> {
                 renderer: None,
                 start: Instant::now(),
                 changed: -1.,
-                from: if benchmarking { 0. } else { 1. },
-                active: if benchmarking { 0 } else { 1 },
+                from: 0.,
+                active: 0,
                 ready: false,
                 motion: animations != 0 && data.motion,
                 system_motion: animations != 0,
@@ -597,7 +612,7 @@ fn main() -> Result<()> {
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Phoenix 0.4.3"),
+            w!("Phoenix 0.5.0"),
             WS_OVERLAPPEDWINDOW,
             (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
             (GetSystemMetrics(SM_CYSCREEN) - height) / 2,

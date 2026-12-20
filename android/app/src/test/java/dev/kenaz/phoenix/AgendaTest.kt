@@ -6,6 +6,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgendaTest {
+    @Test fun nowRespectsGapsAndDeadlines(){
+        val now=java.time.LocalDateTime.parse("2026-12-21T09:00")
+        val task=Entry("Read","2026-12-21","10:00")
+        val due=task.copy(title="Record",kind="lab",subject="EE")
+        val lesson=task.copy(kind="class",subject="CS",time="09:08")
+        val rows=listOf(task,due,lesson,task.copy(done=true))
+        assertEquals(8 to listOf(due,task), pickNow(rows,now,30))
+        assertTrue(pickNow(rows,now.plusMinutes(10),30).second.isEmpty())
+        assertEquals(15,pickNow(rows,now.plusHours(1),15).first)
+        assertTrue(pickNow(emptyList(),now,15).second.isEmpty())
+    }
+
     @Test fun quickHours(){
         val before=listOf("","6","8","1","35","45")
         val missed=hoursOf(before).logged(before,false)

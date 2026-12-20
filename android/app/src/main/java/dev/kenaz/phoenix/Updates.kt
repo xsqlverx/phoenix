@@ -49,7 +49,7 @@ private fun discover():Release? {
 @Suppress("DEPRECATION")
 private fun download(c:Context,r:Release):Uri = synchronized(Release::class.java){
     val dir=File(c.cacheDir,"updates").apply{mkdirs()}
-    val tmp=File(dir,"partial")
+    val tmp=File(dir,"partial.apk")
     val target=File(dir,"release.apk")
     try{
         val hash=MessageDigest.getInstance("SHA-256")
@@ -82,7 +82,13 @@ private fun download(c:Context,r:Release):Uri = synchronized(Release::class.java
 internal fun UpdatePanel(manual:Boolean){
     val c=LocalContext.current
     val scope=rememberCoroutineScope()
-    var release by remember{mutableStateOf<Release?>(null)}
+    val prefs=c.getSharedPreferences("updates",0)
+    var release by remember{
+        val version=prefs.getString("available",null)
+        val cached=if(version!=null && prefs.getInt("installed",0)==BuildConfig.VERSION_CODE)
+            Release(version,prefs.getString("digest","").orEmpty()) else null
+        mutableStateOf(cached)
+    }
     var status by remember{mutableStateOf("")}
     var busy by remember{mutableStateOf(false)}
     fun checkRelease(){
@@ -91,16 +97,16 @@ internal fun UpdatePanel(manual:Boolean){
         scope.launch {
             try {
                 release=withContext(Dispatchers.IO){discover()}
+                prefs.edit().putString("available",release?.version).putString("digest",release?.digest)
+                    .putInt("installed",BuildConfig.VERSION_CODE).putLong("last",System.currentTimeMillis()).apply()
                 status=if(release==null)"Up to date" else ""
             }catch(_:Exception){status="Couldn’t check for updates"}
             finally{busy=false}
         }
     }
     if(!manual) LaunchedEffect(Unit){
-        val prefs=c.getSharedPreferences("updates",0)
         val time=System.currentTimeMillis()
         if(time-prefs.getLong("last",0)>21600000){
-            prefs.edit().putLong("last",time).apply()
             checkRelease()
         }
     }

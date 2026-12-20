@@ -15,6 +15,8 @@ pub struct Study {
     pub code: String,
     pub motion: bool,
     #[serde(default)]
+    pub focus_minutes: u16,
+    #[serde(default)]
     pub online: bool,
     #[serde(default)]
     pub phone: String,
@@ -25,6 +27,7 @@ impl Default for Study {
             agenda: Agenda::default(),
             code: token(),
             motion: true,
+            focus_minutes: 15,
             online: false,
             phone: String::new(),
         }

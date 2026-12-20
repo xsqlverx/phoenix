@@ -189,7 +189,7 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit,edi
                                 UpdatePanel(false)
                             }
                             if(page==3){
-                                pending.filter{it.due}.take(if(page==0)2 else 5).forEach{e->
+                                pending.filter{it.due}.take(5).forEach{e->
                                     item{
                                         val days=LocalDate.parse(e.date).toEpochDay()-today.toEpochDay()
                                         Text("${e.kind.uppercase()}  ·  ${e.title}  /  "+when{

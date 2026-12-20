@@ -52,6 +52,9 @@ pub enum Action {
     Expand(usize),
     Done(usize),
     Edit(usize),
+    Budget(u16),
+    Another,
+    Pause,
     Add,
     Cancel,
     Field(usize),
@@ -287,6 +290,8 @@ impl Editor {
 }
 pub struct Calendar {
     pub day: NaiveDate,
+    choice: usize,
+    paused: bool,
     offset: usize,
     expanded: Option<usize>,
     editor: Option<Editor>,
@@ -300,6 +305,8 @@ pub struct Calendar {
 impl Default for Calendar {
     fn default() -> Self {
         Self {
+            choice: 0,
+            paused: true,
             day: Local::now().date_naive(),
             offset: 0,
             expanded: None,
@@ -419,6 +426,16 @@ impl Calendar {
         self.note.clear();
         self.direction = 0.;
         match action {
+            Budget(n) => {
+                let mut next=study.clone();
+                next.focus_minutes=n;
+                next.save()?;
+                *study=next;
+                self.choice=0;
+                self.paused=false;
+            }
+            Another => self.choice=self.choice.wrapping_add(1),
+            Pause => self.paused=!self.paused,
             Date(day) => self.select(day),
             Week(i) => self.select(self.day + chrono::Duration::days(i as i64 * 7)),
             Month(i) => {
@@ -1134,5 +1151,66 @@ impl Calendar {
     }
     pub fn hide_code(&mut self) {
         self.reveal = false;
+    }
+}
+
+impl Calendar {
+    pub fn home(&mut self,w:f32,h:f32,study:&Study) {
+        use Action::*;
+        let mut s=Scene{tiles:vec![],lane:2};
+        let x=w*0.09;
+        let y=((h-325.)*0.39).max(94.);
+        let now=Local::now().naive_local();
+        let today=now.date().to_string();
+        let rows=&study.agenda.entries;
+        let budget=match study.focus_minutes {0=>15,n=>n};
+        let holidays:std::collections::HashSet<_>=rows.iter()
+            .filter(|e|e.kind=="holiday" && !e.done).map(|e|&e.date).collect();
+        let mut gap=i64::from(budget);
+        let mut choices=Vec::new();
+        for (i,e) in rows.iter().enumerate() {
+            if matches!(e.kind.as_str(),"class"|"exam") {
+                if e.kind=="class" && holidays.contains(&e.date){continue}
+                let Ok(start)=chrono::NaiveDateTime::parse_from_str(
+                    &format!("{} {}",e.date,e.time),"%Y-%m-%d %H:%M") else {continue};
+                if now<start+chrono::Duration::minutes(e.minutes.into()) {
+                    gap=gap.min((start-now).num_minutes().max(0));
+                }
+                if start<=now {continue}
+            }
+            let due=matches!(e.kind.as_str(),"deadline"|"assignment"|"lab"|"submission"|"exam");
+            if e.done || !(due || e.kind.is_empty() && e.date<=today){continue}
+            let priority=if due && e.date<=today {0} else if e.date==today {1} else if due {2} else {3};
+            choices.push((priority,i,due));
+        }
+        choices.sort_by_key(|&(p,i,_)|{
+            let e=&rows[i];
+            (p,i64::from(e.minutes)>gap,&e.date,&e.time,&e.id)
+        });
+        s.label(x,y,w*0.8,34.,0xffffff,"What should I do now?");
+        s.label(x,y+49.,500.,16.,0xdac8ff,now.format("%A, %d %B   /   %H:%M").to_string());
+        for (i,n) in [5,15,30,60].into_iter().enumerate(){
+            s.button(x+i as f32*95.,y+79.,85.,34.,&format!("{n} min"),Budget(n),budget==n);
+        }
+        if self.paused {
+            s.label(x,y+160.,580.,21.,0xffffff,"Your time is yours. Pick a window when you’re ready.");
+            s.button(x,y+205.,165.,40.,"Show suggestion",Pause,true);
+        } else if gap<5 {
+            s.label(x,y+160.,530.,23.,0xffffff,"Class or exam time. Leave this for later.");
+        } else if let Some(&(_,i,due))=choices.get(self.choice%choices.len().max(1)){
+            let e=&rows[i];
+            s.label(x,y+157.,w*0.8,24.,0xffffff,&e.title);
+            s.label(x,y+201.,w*0.8,16.,0xddc6ff,format!("{}  {} {} {}   ·   {} {} min",
+                e.subject,if due {"Due"} else {""},e.date,e.time,
+                if i64::from(e.minutes)>gap {"Start with"}else{""},gap.min(e.minutes.into())));
+            s.button(x,y+238.,120.,39.,"Open task",Edit(i),true);
+            if choices.len()>1 {s.button(x+130.,y+238.,147.,39.,"Something else",Another,false);}
+            s.button(x+287.,y+238.,128.,39.,"Take a break",Pause,false);
+        } else {
+            s.label(x,y+160.,560.,22.,0xffffff,if rows.is_empty(){"Sync your agenda or add your first session."}else{"Nothing needs your time right now."});
+            s.button(x,y+210.,130.,39.,"Add session",Add,true);
+        }
+        if !self.note.is_empty(){s.label(x,y+302.,520.,14.,0xffcca0,&self.note);}
+        self.scene=s;
     }
 }

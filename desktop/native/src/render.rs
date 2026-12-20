@@ -581,7 +581,7 @@ impl Renderer {
         rt.FillRoundedRectangle(&sync, ink);
         label(43, w - x - 297., 42., 0xddc6ff, 1.);
         let mut panel = Ok(());
-        if active == 1 {
+        if active <= 1 {
             panel = self.draw_calendar(calendar, animation.min(u));
         } else {
             let n = 2 + 10 * active;
