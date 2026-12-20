@@ -137,7 +137,8 @@ jobs:
           sha=$(jq -r .head_sha run.json)
           gh run download "$RUN" -n Phoenix-Android -D android
           gh run download "$RUN" -n Phoenix-Native -D native
-          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          sdkmanager "build-tools;36.0.0"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
           apk=android/app-release.apk
           "$tools/apksigner" verify --print-certs "$apk" | tee cert
           grep -Fx 'Signer #1 certificate SHA-256 digest: b14d6b7f9d48593f00eec5ca644fb3b7f2815d11898f925831d22824cd1fc296' cert
