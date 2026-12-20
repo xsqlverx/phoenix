@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgendaTest {
+    @Test fun quickHours(){
+        val before=listOf("","6","8","1","35","45")
+        val missed=hoursOf(before).logged(before,false)
+        assertEquals(3,hoursOf(missed).gap)
+        assertEquals("1",missed[3])
+        assertEquals(0,hoursOf(before).gap)
+        val original=Study().saveAcademic(3,null,before)
+        val row=semester[3].record(original.agenda.entries)!!
+        val next=original.saveAcademic(3,row,missed)
+        val changed=next.agenda.entries.single()
+        assertEquals(row.id,changed.id)
+        assertEquals(2L,changed.rev)
+        assertTrue(runCatching{next.saveAcademic(3,row,before)}.isFailure)
+        assertEquals(before,fields(next.saveAcademic(3,changed,before).agenda.entries.single()))
+        assertEquals(7,hoursOf(hoursOf(before).logged(before,true)).present)
+    }
     @Test fun academics(){
         val v=listOf("","6","8","1","40","23")
         assertEquals(0.0,semester.first().points(v)!!,0.0)

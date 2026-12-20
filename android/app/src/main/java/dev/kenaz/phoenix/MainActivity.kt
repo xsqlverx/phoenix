@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(48, 96, 48, 96)
             }
             panel.addView(android.widget.TextView(this).apply {
-                text = "Phoenix 0.4.0 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                text = "Phoenix 0.4.1 closed unexpectedly\n\n$details\n\nThis report stays on your device."
                 textSize = 17f
                 setTextIsSelectable(true)
             })
@@ -97,7 +97,11 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
     var edit by remember { mutableStateOf<Entry?>(null) }
     val status by Link.status.collectAsState()
     val date=LocalDate.ofEpochDay(selected)
-    var semesterOpen by remember { mutableStateOf(false) }
+    var semesterOpen by rememberSaveable { mutableStateOf(false) }
+    if(semesterOpen){
+        Semester(data,now,busy,{semesterOpen=false},commit)
+        return
+    }
     val rows=remember(data.agenda){data.agenda.visible()}
     val today=now.toLocalDate()
     val pending=remember(rows){rows.filterNot{it.done||it.kind in listOf("confirmed","holiday")}}
@@ -228,7 +232,6 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
         }
         Dock(active,Modifier.align(Alignment.BottomCenter).padding(bottom=bottom).width(width)){active=it}
     }
-    if(semesterOpen) Semester(data,{semesterOpen=false},commit)
     if(devices) Devices(data,busy,{devices=false},commit)
     if(adding) Editor(data,if(active==1)date else today,edit,{adding=false;edit=null},commit)
 }
@@ -283,7 +286,7 @@ private fun Caption(value: String, tint: Color = Color(0xffddc6ff)) {
 }
 
 @Composable
-private fun Glyph(data: String, tint: Color, logo: Boolean = false) {
+internal fun Glyph(data: String, tint: Color, logo: Boolean = false) {
     val path = remember(data) { PathParser().parsePathString(data).toPath() }
     Canvas(Modifier.size(if (logo) 25.dp else 22.dp)) {
         scale(size.width / (if (logo) 32f else 24f), pivot = Offset.Zero) {

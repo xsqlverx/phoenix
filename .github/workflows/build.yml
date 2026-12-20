@@ -38,7 +38,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='dev.kenaz.phoenix.semester'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.kenaz.phoenix.academics'" "$RUNNER_TEMP/badging.txt"
           grep -F "launchable-activity: name='dev.kenaz.phoenix.MainActivity'" "$RUNNER_TEMP/badging.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           sha256sum "$apk"
