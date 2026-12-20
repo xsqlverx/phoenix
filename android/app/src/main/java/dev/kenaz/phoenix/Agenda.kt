@@ -22,7 +22,7 @@ internal data class Entry(
     val stamp: String = token(), val kind: String = "", val subject: String = ""
 ) {
     init {
-        require(kind in listOf("", "class", "deadline") && (kind.isEmpty() || subject.isNotBlank()))
+        require(kind in listOf("", "class", "deadline", "assignment", "lab", "submission", "exam", "holiday", "predicted", "confirmed", "academic") && (kind.isEmpty() || subject.isNotBlank()))
         require(subject.length <= 32 && subject.none { it.isISOControl() })
         require(title.isNotBlank() && title.length <= 80 && title.none { it.isISOControl() })
         require(LocalDate.parse(date).let { it.year in 2000..2099 && it.toString() == date })
@@ -80,7 +80,7 @@ internal data class Agenda(val entries: List<Entry> = emptyList()) {
                     e.optString("kind", ""), e.optString("subject", ""))
             }))
         }
-        private fun cipher(mode: Int, key: String, nonce: ByteArray, aad: ByteArray): Cipher {
+        internal fun cipher(mode: Int, key: String, nonce: ByteArray, aad: ByteArray): Cipher {
             require(tokenPattern.matches(key))
             val raw = key.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
             return Cipher.getInstance("AES/GCM/NoPadding").apply {

@@ -53,18 +53,25 @@ impl Entry {
         if self.kind.is_empty() {
             return self.title.clone();
         }
-        format!(
-            "{} · {} · {}",
-            if self.kind == "class" { "Class" } else { "Due" },
-            self.subject,
-            self.title
-        )
+        format!("{} · {} · {}", self.kind.as_str(), self.subject, self.title)
     }
     fn validate(&self) -> DataResult<()> {
         if !valid_token(&self.id)
             || !valid_token(&self.stamp)
             || !(1..=1_000_000_000).contains(&self.rev)
-            || !matches!(self.kind.as_str(), "" | "class" | "deadline")
+            || !matches!(
+                self.kind.as_str(),
+                "" | "class"
+                    | "deadline"
+                    | "assignment"
+                    | "lab"
+                    | "submission"
+                    | "exam"
+                    | "holiday"
+                    | "predicted"
+                    | "confirmed"
+                    | "academic"
+            )
             || (!self.kind.is_empty() && self.subject.trim().is_empty())
             || self.subject.encode_utf16().count() > 32
             || self.subject.chars().any(char::is_control)
@@ -210,6 +217,25 @@ impl Agenda {
         agenda.merge(serde_json::from_slice(&data).map_err(|_| "Invalid Phoenix file.")?)?;
         Ok(agenda)
     }
+}
+pub fn open_material(bytes: &[u8], key: &str, challenge: &str) -> DataResult<Vec<u8>> {
+    if !(33..=10_000_028).contains(&bytes.len()) {
+        return Err("Invalid material size");
+    }
+    let aad = format!("PhoenixPDF/1/{challenge}");
+    let pdf = cipher(key)?
+        .decrypt(
+            Nonce::from_slice(&bytes[..12]),
+            Payload {
+                msg: &bytes[12..],
+                aad: aad.as_bytes(),
+            },
+        )
+        .map_err(|_| "Unauthenticated material")?;
+    if !pdf.starts_with(b"%PDF-") {
+        return Err("Expected a PDF");
+    }
+    Ok(pdf)
 }
 fn cipher(key: &str) -> DataResult<Aes128Gcm> {
     if !valid_token(key) {

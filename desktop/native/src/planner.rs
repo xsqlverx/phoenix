@@ -1,3 +1,4 @@
+use crate::semester::*;
 use crate::{link, store::Study};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
 use phoenix_study::{token, Agenda, DataResult, Entry, LIMIT};
@@ -64,6 +65,7 @@ pub enum Action {
     Export,
     Import,
     Subject(usize),
+    CoursePage(usize),
 }
 pub struct Tile {
     pub x: f32,
@@ -151,13 +153,25 @@ impl Scene {
             .unwrap_or(Action::None)
     }
 }
-const TYPE: [&str; 3] = ["", "class", "deadline"];
+const TYPE: [&str; 10] = [
+    "",
+    "class",
+    "deadline",
+    "assignment",
+    "lab",
+    "submission",
+    "exam",
+    "holiday",
+    "predicted",
+    "confirmed",
+];
 const VIOLET: u32 = 0xc6a4ff;
 const DIM: u32 = 0xc5bad4;
 const WHITE: u32 = 0xfaf8ff;
 struct Editor {
     original: Option<Entry>,
-    values: [String; 4],
+    values: [String; 6],
+    course: Option<usize>,
     kind: usize,
     focus: usize,
     replace: bool,
@@ -172,7 +186,10 @@ impl Editor {
                 String::new(),
                 Local::now().format("%H:%M").to_string(),
                 "1".into(),
+                String::new(),
+                String::new(),
             ],
+            course: None,
             kind: 0,
             focus: 0,
             replace: true,
@@ -187,9 +204,33 @@ impl Editor {
         e
     }
     fn apply(&self, day: NaiveDate, next: &mut Study) -> DataResult<()> {
-        let [name, subject, time, weeks] = &self.values;
+        if let Some(i) = self.course {
+            estimate(i, &self.values)?;
+            if record(&next.agenda.entries, i) != self.original.as_ref() {
+                return Err("Changed elsewhere. Reopen S2.");
+            }
+            let mut row = Entry::new(
+                &self.values.join("|"),
+                &Local::now().date_naive().to_string(),
+                "00:00",
+            )?;
+            row.id = format!("2050000000000000000000000000000{i}");
+            row.kind = "academic".into();
+            row.subject = COURSES[i].0.into();
+            row.done = true;
+            row.rev = self.original.as_ref().map_or(1, |e| e.rev + 1);
+            next.agenda.merge(Agenda { entries: vec![row] })?;
+            return Ok(());
+        }
+        let [name, subject, time, weeks, _, _] = &self.values;
         let kind = TYPE[self.kind];
-        let subject = if self.kind == 0 { "" } else { subject.trim() };
+        let subject = if kind == "holiday" {
+            "Campus"
+        } else if self.kind == 0 {
+            ""
+        } else {
+            subject.trim()
+        };
         if self.kind != 0 && (subject.is_empty() || subject.encode_utf16().count() > 32) {
             return Err("Enter a subject (1–32 characters).");
         }
@@ -284,7 +325,9 @@ impl Calendar {
             let f = ed.focus;
             let value = &mut ed.values[f];
             if key == 9 {
-                ed.focus = if ed.kind == 0 {
+                ed.focus = if let Some(i) = ed.course {
+                    (f + 1) % if i == 6 { 5 } else { 6 }
+                } else if ed.kind == 0 {
                     if f == 0 {
                         2
                     } else {
@@ -327,17 +370,27 @@ impl Calendar {
             else {
                 return;
             };
-            if (f >= 2 && !c.is_ascii_digit() && !(f == 2 && c == ':')) || c.is_control() {
+            if ed.course.is_some() {
+                if c.is_control() || c == '|' || (f > 0 && !c.is_ascii_digit()) {
+                    return;
+                }
+            } else if (f >= 2 && !c.is_ascii_digit() && !(f == 2 && c == ':')) || c.is_control() {
                 return;
             }
             if ed.replace {
                 value.clear();
                 ed.replace = false;
             }
-            if f == 2 && value.len() == 2 && c != ':' {
+            if ed.course.is_none() && f == 2 && value.len() == 2 && c != ':' {
                 value.push(':');
             }
-            if value.encode_utf16().count() + c.len_utf16() <= [80, 32, 5, 2][f] {
+            if value.encode_utf16().count() + c.len_utf16()
+                <= (if ed.course.is_some() {
+                    [48, 4, 4, 4, 4, 4][f]
+                } else {
+                    [80, 32, 5, 2][f]
+                })
+            {
                 value.push(c);
             }
         }
@@ -407,10 +460,18 @@ impl Calendar {
                     ed.replace = true;
                 }
             }
+            CoursePage(i) => {
+                let mut ed = Editor::new(Option::None);
+                ed.course = Some(i);
+                ed.original = record(&study.agenda.entries, i).cloned();
+                ed.values = fields(ed.original.as_ref());
+                self.editor = Some(ed);
+                self.settings = false;
+            }
             Subject(i) => {
                 if let Some(ed) = &mut self.editor {
-                    if let Some(e) = study.agenda.entries.get(i) {
-                        ed.values[1] = e.subject.clone();
+                    if let Some(c) = COURSES.get(i) {
+                        ed.values[1] = c.0.into();
                     }
                 }
             }
@@ -494,18 +555,28 @@ impl Calendar {
         let today = Local::now().date_naive();
         let now = Local::now().format("%H:%M").to_string();
         let items = &study.agenda.entries;
+        let holidays: std::collections::HashSet<_> = items
+            .iter()
+            .filter(|e| e.kind == "holiday" && !e.done)
+            .map(|e| &e.date)
+            .collect();
+        let visible =
+            |e: &Entry| e.kind != "academic" && !(e.kind == "class" && holidays.contains(&e.date));
         let date = self.day.to_string();
         let mut rows: Vec<_> = items
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.date == date)
+            .filter(|(_, e)| e.date == date && visible(e))
             .collect();
         rows.sort_by(|a, b| a.1.time.cmp(&b.1.time));
         self.offset = self.offset.min(rows.len().saturating_sub(1));
         if let Some(index) = self.expanded {
             if let Some(position) = rows.iter().position(|row| row.0 == index) {
                 let preceding = ((h - 467.).max(0.) / 70.) as usize;
-                self.offset = self.offset.max(position.saturating_sub(preceding)).min(position);
+                self.offset = self
+                    .offset
+                    .max(position.saturating_sub(preceding))
+                    .min(position);
             }
         }
         s.rect(0., 69., w, h - 171., 0., 0x040306, 0.80, None);
@@ -679,23 +750,42 @@ impl Calendar {
                 sw - 42.,
                 21.,
                 WHITE,
-                if ed.original.is_some() {
+                if ed.course.is_some() {
+                    "AISAT · CSE 2026 / S2"
+                } else if ed.original.is_some() {
                     "Edit session"
                 } else {
                     "New session"
                 },
             );
             s.button(right - 32., 80., 32., 32., "×", Cancel, false);
-            for (i, k) in ["Task", "Class", "Deadline"].iter().enumerate() {
-                let cw = sw / 3.;
+            if ed.course.is_none() {
                 s.button(
-                    side + i as f32 * cw,
+                    side,
                     125.,
-                    cw - 4.,
+                    sw * 0.14,
                     34.,
-                    k,
-                    Kind(i),
-                    ed.kind == i,
+                    "<",
+                    Kind((ed.kind + TYPE.len() - 1) % TYPE.len()),
+                    false,
+                );
+                s.button(
+                    side + sw * 0.15,
+                    125.,
+                    sw * 0.70,
+                    34.,
+                    if ed.kind == 0 { "Task" } else { TYPE[ed.kind] },
+                    Kind((ed.kind + 1) % TYPE.len()),
+                    true,
+                );
+                s.button(
+                    side + sw * 0.86,
+                    125.,
+                    sw * 0.14,
+                    34.,
+                    ">",
+                    Kind((ed.kind + 1) % TYPE.len()),
+                    false,
                 );
             }
             let field = |s: &mut Scene, i: usize, x: f32, y: f32, ww: f32, name: &str| {
@@ -725,49 +815,104 @@ impl Calendar {
                 };
                 s.label(x + 10., y + 31., ww - 17., 15., WHITE, shown);
             };
-            field(&mut s, 0, side, 179., sw, "SESSION TITLE");
-            if ed.kind != 0 {
-                field(&mut s, 1, side, 248., sw, "S2 SUBJECT");
-                let mut subjects = std::collections::BTreeSet::new();
-                let mut j = 0;
-                for (idx, e) in items.iter().enumerate() {
-                    if !e.subject.is_empty() && subjects.insert(&e.subject) {
+            if let Some(i) = ed.course {
+                let Course(code, name, weight, cia) = COURSES[i];
+                s.button(side, 118., 34., 30., "<", CoursePage((i + 7) % 8), false);
+                s.button(
+                    right - 34.,
+                    118.,
+                    34.,
+                    30.,
+                    ">",
+                    CoursePage((i + 1) % 8),
+                    false,
+                );
+                s.label(
+                    side + 43.,
+                    133.,
+                    sw - 84.,
+                    13.,
+                    VIOLET,
+                    format!("{code}  ·  {} cr", weight.max(1)),
+                );
+                let (a, b) = name.split_at(name.len().min(34));
+                s.label(side, 161., sw, 13., WHITE, a);
+                s.label(side, 177., sw, 13., WHITE, b);
+                field(&mut s, 0, side, 192., sw, "FACULTY");
+                for (j, label) in ["ATTENDED", "HELD", "DUTY INCL."].iter().enumerate() {
+                    field(
+                        &mut s,
+                        j + 1,
+                        side + j as f32 * sw / 3.,
+                        250.,
+                        sw / 3. - 4.,
+                        label,
+                    );
+                }
+                field(&mut s, 4, side, 309., sw * 0.48, &format!("CIA / {cia}"));
+                if weight > 0 {
+                    field(
+                        &mut s,
+                        5,
+                        side + sw * 0.5,
+                        309.,
+                        sw * 0.5,
+                        &format!("EST. ESE / {}", 100 - cia),
+                    );
+                }
+                let (status, gp) =
+                    estimate(i, &ed.values).unwrap_or_else(|e| (e.into(), Option::None));
+                s.label(side, 376., sw, 13., VIOLET, status);
+                s.label(
+                    side,
+                    397.,
+                    sw,
+                    13.,
+                    WHITE,
+                    format!(
+                        "{}   ·   GP {}",
+                        projection(items, i, &ed.values),
+                        gp.map_or("—".into(), |v| v.to_string())
+                    ),
+                );
+                s.button(side, 409., sw, 39., "Save course", Save, true);
+            } else {
+                field(&mut s, 0, side, 179., sw, "SESSION TITLE");
+                if ed.kind != 0 && TYPE[ed.kind] != "holiday" {
+                    field(&mut s, 1, side, 248., sw, "S2 SUBJECT");
+                    for (i, c) in COURSES.iter().enumerate() {
                         s.button(
-                            side + j as f32 * sw / 3.,
-                            303.,
-                            sw / 3. - 4.,
-                            26.,
-                            &e.subject,
-                            Subject(idx),
-                            false,
+                            side + (i % 4) as f32 * sw / 4.,
+                            303. + (i / 4) as f32 * 24.,
+                            sw / 4. - 3.,
+                            22.,
+                            c.0,
+                            Subject(i),
+                            ed.values[1] == c.0,
                         );
-                        j += 1;
-                        if j == 3 {
-                            break;
-                        }
                     }
                 }
-            }
-            field(&mut s, 2, side, 346., sw * 0.47, "TIME  /  24H");
-            if ed.kind == 1 && ed.original.is_none() {
-                field(
-                    &mut s,
-                    3,
-                    side + sw * 0.51,
-                    346.,
-                    sw * 0.49,
-                    "WEEKS  /  1–24",
+                field(&mut s, 2, side, 353., sw * 0.47, "TIME  /  24H");
+                if ed.kind == 1 && ed.original.is_none() {
+                    field(
+                        &mut s,
+                        3,
+                        side + sw * 0.51,
+                        346.,
+                        sw * 0.49,
+                        "WEEKS  /  1–24",
+                    );
+                }
+                s.button(
+                    side,
+                    409.,
+                    sw,
+                    39.,
+                    &format!("Save  ·  {}", self.day.format("%e %b")),
+                    Save,
+                    true,
                 );
             }
-            s.button(
-                side,
-                409.,
-                sw,
-                39.,
-                &format!("Save  ·  {}", self.day.format("%e %b")),
-                Save,
-                true,
-            );
         } else if self.settings {
             s.lane = 2;
             s.label(side, 94., sw - 38., 21., WHITE, "Devices");
@@ -892,11 +1037,12 @@ impl Calendar {
                 );
                 s.tiles.last_mut().unwrap().center = true;
             }
-            s.label(side, 359., sw, 17., WHITE, "Coming up");
+            s.label(side, 359., sw - 90., 17., WHITE, "Coming up");
+            s.button(right - 88., 345., 88., 28., "S2", CoursePage(0), true);
             let mut pos = 386.;
             for e in items
                 .iter()
-                .filter(|e| !e.done && e.date > self.day.to_string())
+                .filter(|e| visible(e) && !e.done && e.date > self.day.to_string())
                 .take(3)
             {
                 if pos + 34. > h - 104. {

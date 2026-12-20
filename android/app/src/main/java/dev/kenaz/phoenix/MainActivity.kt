@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(48, 96, 48, 96)
             }
             panel.addView(android.widget.TextView(this).apply {
-                text = "Phoenix 0.3.1 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                text = "Phoenix 0.4.0 closed unexpectedly\n\n$details\n\nThis report stays on your device."
                 textSize = 17f
                 setTextIsSelectable(true)
             })
@@ -97,7 +97,8 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
     var edit by remember { mutableStateOf<Entry?>(null) }
     val status by Link.status.collectAsState()
     val date=LocalDate.ofEpochDay(selected)
-    val rows=data.agenda.entries
+    var semesterOpen by remember { mutableStateOf(false) }
+    val rows=remember(data.agenda){data.agenda.visible()}
     val today=now.toLocalDate()
     val pending=remember(rows){rows.filterNot{it.done}}
     val context=LocalContext.current
@@ -111,6 +112,7 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
             Row(Modifier.fillMaxWidth().padding(top=10.dp),verticalAlignment=Alignment.CenterVertically){
                 Glyph("M1 4l12 8 3 8 3-8 12-8-5 10-10 14L6 14zM16 3l3 5-3 7-3-7z",Color(0xffc198ff),true)
                 Text("PHOENIX",Modifier.weight(1f).padding(start=8.dp),fontSize=12.sp,fontWeight=FontWeight.SemiBold,letterSpacing=1.7.sp)
+                TextButton(onClick={semesterOpen=true}){Text("S2")}
                 TextButton(onClick={devices=true}){
                     Text(if(data.host.isEmpty()) "Devices" else status.substringBefore(" ·"),maxLines=1,color=Color(0xffd5baff))
                 }
@@ -161,14 +163,14 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
                         Text(when(page){
                             0->today.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))+"  ·  "+now.format(hm)
                             2->"${rows.map{it.subject}.filter{it.isNotEmpty()}.distinct().size} subjects  ·  ${rows.size} sessions"
-                            else->"${pending.count{it.kind=="deadline"}} deadlines  ·  ${pending.size} remaining"
+                            else->"${pending.count{it.due}} deadlines  ·  ${pending.size} remaining"
                         },Modifier.padding(top=8.dp,bottom=24.dp),color=muted)
                     }
                     val list=when(page){
                         0->rows.filter{it.date==today.toString()}
                         1->rows.filter{it.date==focus.toString()}
                         2->rows.sortedBy{it.subject.ifEmpty{"~"}}
-                        else->pending.sortedBy{it.kind!="deadline"}
+                        else->pending.sortedBy{!it.due}
                     }
                     val marker=if(page<2&&focus==today)list.indexOfFirst{it.time>=now.format(hm)}.let{if(it<0)list.size else it} else -1
                     Row(Modifier.fillMaxWidth().padding(bottom=10.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
@@ -178,6 +180,18 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
                     }
                     key(page,focus){
                         LazyColumn(verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=84.dp)){
+                            if(page==0 || page==3){
+                                pending.filter{it.due}.take(if(page==0)2 else 5).forEach{e->
+                                    item{
+                                        val days=LocalDate.parse(e.date).toEpochDay()-today.toEpochDay()
+                                        Text("${e.kind.uppercase()}  ·  ${e.title}  /  "+when{
+                                            days<0->"${-days}d overdue"
+                                            days==0L->"Today ${e.time}"
+                                            else->"In ${days}d"
+                                        },Modifier.clickable{selected=LocalDate.parse(e.date).toEpochDay();active=1}.padding(6.dp),color=Color(0xffd5baff))
+                                    }
+                                }
+                            }
                             if(page==0){
                                 val next=pending.firstOrNull{it.date>today.toString()||it.date==today.toString()&&it.time>=now.format(hm)}
                                 if(next!=null) item{
@@ -214,6 +228,7 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
         }
         Dock(active,Modifier.align(Alignment.BottomCenter).padding(bottom=bottom).width(width)){active=it}
     }
+    if(semesterOpen) Semester(data,{semesterOpen=false},commit)
     if(devices) Devices(data,busy,{devices=false},commit)
     if(adding) Editor(data,if(active==1)date else today,edit,{adding=false;edit=null},commit)
 }

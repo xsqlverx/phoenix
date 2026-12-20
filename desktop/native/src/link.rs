@@ -28,6 +28,7 @@ static WORKER: Mutex<Option<thread::Thread>> = Mutex::new(None);
 struct Incoming {
     peer: String,
     challenge: String,
+    material: bool,
     body: Vec<u8>,
     tx: SyncSender<Vec<u8>>,
 }
@@ -134,7 +135,65 @@ fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
     s.write_all(challenge.as_bytes()).ok()?;
     let mut header = [0; 4];
     s.read_exact(&mut header).ok()?;
-    let len = u32::from_be_bytes(header) as usize;
+    let size = u32::from_be_bytes(header);
+    let material = size & 0x80000000 != 0;
+    let len = (size & 0x7fffffff) as usize;
+    if material {
+        if !(33..=10_000_028).contains(&len) {
+            return None;
+        }
+        let (tx, rx) = sync_channel(1);
+        *PENDING.lock().unwrap() = Some(Incoming {
+            peer,
+            challenge: challenge.clone(),
+            material,
+            body: vec![],
+            tx,
+        });
+        unsafe {
+            PostMessageW(Some(HWND(raw as _)), MESSAGE, WPARAM(0), LPARAM(0)).ok()?;
+        }
+        let key = String::from_utf8(rx.recv_timeout(Duration::from_secs(5)).ok()?).ok()?;
+        let mut body = vec![0; len];
+        let start = Instant::now();
+        for chunk in body.chunks_mut(65536) {
+            if start.elapsed() > Duration::from_secs(45) || !ENABLED.load(Ordering::Acquire) {
+                return None;
+            }
+            s.read_exact(chunk).ok()?;
+        }
+        let mut info = [0; 41];
+        s.read_exact(&mut info).ok()?;
+        let subject = std::str::from_utf8(&info[..9]).ok()?;
+        let id = std::str::from_utf8(&info[9..]).ok()?;
+        if !crate::semester::COURSES.iter().any(|c| c.0 == subject)
+            || !id.bytes().all(|x| x.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        let auth = format!("{challenge}/{subject}/{id}");
+        let pdf = phoenix_study::open_material(&body, &key, &auth).ok()?;
+        let dir = std::path::PathBuf::from(std::env::var_os("USERPROFILE")?)
+            .join("Documents")
+            .join("Phoenix")
+            .join(subject);
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("{id}.pdf"));
+        if path.exists() {
+            if std::fs::read(path).ok()? != pdf {
+                return None;
+            }
+        } else {
+            let temp = dir.join(format!("{}.part", token()));
+            std::fs::write(&temp, &pdf).ok()?;
+            std::fs::rename(temp, path).ok()?;
+        }
+        let mut aad = format!("PhoenixPDF/1/ok/{challenge}").into_bytes();
+        aad.extend_from_slice(&body[..12]);
+        let ack = Agenda::default().seal_for(&key, &aad).ok()?;
+        s.write_all(&(ack.len() as u32).to_be_bytes()).ok()?;
+        return s.write_all(&ack).ok();
+    }
     if !(28..=LIMIT).contains(&len) {
         return None;
     }
@@ -155,6 +214,7 @@ fn exchange(raw: usize, s: &mut TcpStream, peer: String) -> Option<()> {
     *PENDING.lock().unwrap() = Some(Incoming {
         peer,
         challenge,
+        material,
         body,
         tx,
     });
@@ -172,6 +232,12 @@ pub fn accept(study: &mut Study, editing: bool) -> bool {
         return false;
     };
     if editing || !study.online || (!study.phone.is_empty() && study.phone != req.peer) {
+        return false;
+    }
+    if req.material {
+        if !study.phone.is_empty() {
+            let _ = req.tx.send(study.code.as_bytes().to_vec());
+        }
         return false;
     }
     let mut aad = format!("PhoenixSync/1/push/{}", req.challenge);

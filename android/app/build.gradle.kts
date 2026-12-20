@@ -11,13 +11,13 @@ android {
         applicationId = "dev.kenaz.phoenix"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.3.1"
+        versionCode = 7
+        versionName = "0.4.0"
     }
 
     buildTypes {
         release {
-            applicationIdSuffix = ".calendar.recovery"
+            applicationIdSuffix = ".semester"
             signingConfig = signingConfigs.getByName("debug")
             // Keep readable frames for the on-device recovery screen.
             isMinifyEnabled = false

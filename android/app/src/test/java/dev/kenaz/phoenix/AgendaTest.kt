@@ -6,6 +6,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AgendaTest {
+    @Test fun academics(){
+        val v=listOf("","6","8","1","40","23")
+        assertEquals(0.0,semester.first().points(v)!!,0.0)
+        assertEquals(10.0,semester.first().points(v.dropLast(1)+"50")!!,0.0)
+        assertEquals(22,semester.sumOf{it.weight})
+        assertTrue(attendance(v).contains("75.0%"))
+        assertFalse(semester.first().valid(v.toMutableList().apply{set(3,"7")}))
+        val holiday=Entry("Off","2027-01-05","00:00",kind="holiday",subject="Campus")
+        val lecture=holiday.copy(kind="class",subject=semester.first().code)
+        assertEquals(listOf(holiday),Agenda(listOf(holiday,lecture)).visible())
+        assertEquals(2,Agenda(listOf(holiday.toggle(),lecture)).visible().size)
+    }
+
+    @Test fun dates(){
+        val today=java.time.LocalDate.of(2027,1,30)
+        assertEquals("exam" to today.plusDays(1),suggestion("Exam tomorrow",today))
+        assertNull(suggestion("submit 31/02/2027",today))
+        assertNull(suggestion("assignment 10/01/2027 to 12/01/2027",today))
+        assertNull(suggestion("See you tomorrow",today))
+    }
     @Test fun timetable() {
         val lab = Entry("Lab", "2028-02-22", "09:00", kind = "class", subject = "Example")
         val schedule = Agenda().schedule(lab, 3)

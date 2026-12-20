@@ -133,6 +133,7 @@ internal fun Devices(data: Study, busy: Boolean, close: () -> Unit, commit: Comm
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            AcademicSettings()
             Text("Devices", fontSize = 30.sp, fontWeight = FontWeight.Light)
             Text(if (data.host.isEmpty()) "Open Sync on your PC and enable Tailscale. Enter its address and private code once."
                 else "Linked to ${data.host} · $status", color = Color(0xffd1c0e9))
@@ -178,21 +179,24 @@ internal fun Editor(data: Study, start: LocalDate, edit: Entry?, close: () -> Un
     var kind by remember { mutableStateOf(edit?.kind ?: "") }
     var subject by remember { mutableStateOf(edit?.subject ?: "") }
     var weeks by remember { mutableStateOf("1") }
-    val subjects = remember(data.agenda) { data.agenda.entries.map { it.subject }.filter(String::isNotBlank).distinct().sorted() }
+    val subjects = remember(data.agenda) { (semester.map{it.code}+data.agenda.entries.map { it.subject }.filter(String::isNotBlank)).distinct() }
     val shape = RoundedCornerShape(18.dp)
     ModalBottomSheet(onDismissRequest = close,containerColor = Color(0xff141019),
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            if(edit==null)Candidate{k,d,s->kind=k;date=d;subject=s;title=k.replaceFirstChar{it.uppercase()}}
             Text(if(edit==null) "New session" else "Edit session", fontSize = 30.sp,fontWeight = FontWeight.Light)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("" to "Task","class" to "S2 class","deadline" to "Deadline").forEach { (id,label) ->
-                    FilterChip(kind==id,{kind=id},{Text(label)},shape=shape)
+                listOf("" to "Task","class" to "S2 class","deadline" to "Deadline","assignment" to "Assignment","lab" to "Lab record","submission" to "Submission","exam" to "Exam","holiday" to "Holiday","predicted" to "Predicted topic","confirmed" to "Confirmed topic").forEach { (id,label) ->
+                    FilterChip(kind==id,{if(id=="holiday")subject="Campus" else if(kind=="holiday")subject="";kind=id},{Text(label)},shape=shape)
                 }
             }
             OutlinedTextField(title,{title=it.take(80)},singleLine=true,shape=shape,modifier=Modifier.fillMaxWidth(),
                 label={Text(when(kind){"class"->"Class detail (optional)";"deadline"->"Due item";else->"Study task"})})
-            if(kind.isNotEmpty()) {
+            if(kind=="holiday")Text("Hides classes for the day. Mark done to restore them.")
+            if(kind.isNotEmpty()&&kind!="holiday") {
+                semester.find{it.code==subject}?.let{Text(it.name)}
                 OutlinedTextField(subject,{subject=it.take(32)},singleLine=true,shape=shape,modifier=Modifier.fillMaxWidth(),label={Text("Subject")})
                 if(subjects.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                     items(subjects){s->AssistChip(onClick={subject=s},label={Text(s)})}

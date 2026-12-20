@@ -20,11 +20,12 @@ internal object Link {
     private val transfer = Mutex()
     val current = MutableStateFlow<Study?>(null)
     val status = MutableStateFlow("Offline")
-    private fun address(host: String): InetAddress {
+    internal fun address(host: String): InetAddress {
         val parts = host.split('.').map { it.toInt() }
         require(parts.size == 4 && parts[0] == 100 && parts[1] in 64..127 && parts.all { it in 0..255 })
         return InetAddress.getByAddress(parts.map { it.toByte() }.toByteArray())
     }
+    suspend fun snapshot(ctx:Context)=withContext(Dispatchers.IO){disk.withLock{StudyStore(ctx).read().agenda}}
     suspend fun load(ctx: Context) = withContext(Dispatchers.IO) {
         disk.withLock { current.value = StudyStore(ctx).read() }
     }
@@ -93,7 +94,7 @@ internal object Link {
                             agenda = latest.agenda.merge(incoming))
                     }
                     if (newHost != null) schedule(ctx,true)
-                    status.value = "Synced"
+                    status.value = if(runCatching{sendPending(ctx,host,code)}.isSuccess)"Synced" else "Synced · PDF pending"
                     true
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
