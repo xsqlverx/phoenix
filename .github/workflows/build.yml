@@ -1,6 +1,11 @@
 name: Phoenix builds
 on:
   workflow_dispatch:
+    inputs:
+      publish_run:
+        description: Successful main run to publish
+        required: false
+        type: string
   push:
     branches: [main]
     paths: ['android/**', 'desktop/**', '.github/workflows/build.yml']
@@ -12,7 +17,7 @@ concurrency:
 
 jobs:
   android:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.publish_run
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -65,6 +70,7 @@ jobs:
           if-no-files-found: error
 
   native:
+    if: ${{ !inputs.publish_run }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -85,6 +91,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: ${{ !inputs.publish_run }}
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -109,3 +116,35 @@ jobs:
           name: Phoenix-Windows
           path: desktop/src-tauri/target/release/phoenix.exe
           if-no-files-found: error
+
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.publish_run
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ inputs.publish_run }}
+    steps:
+      - name: Validate source and publish verified binaries
+        run: |
+          set -euo pipefail
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$RUN" > run.json
+          jq -e '.head_branch=="main" and .event=="push" and .path==".github/workflows/build.yml" and .conclusion=="success"' run.json
+          sha=$(jq -r .head_sha run.json)
+          gh run download "$RUN" -n Phoenix-Android -D android
+          gh run download "$RUN" -n Phoenix-Native -D native
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=android/app-release.apk
+          "$tools/apksigner" verify --print-certs "$apk" | tee cert
+          grep -Fx 'Signer #1 certificate SHA-256 digest: b14d6b7f9d48593f00eec5ca644fb3b7f2815d11898f925831d22824cd1fc296' cert
+          "$tools/aapt" dump badging "$apk" > manifest
+          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='11' versionName='0.5.0'" manifest
+          cp "$apk" Phoenix-0.5.0.apk
+          cp "$(find native -name phoenix-native.exe)" Phoenix-0.5.0.exe
+          sha256sum Phoenix-0.5.0.* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create v0.5.0 --target "$sha" --title "Phoenix 0.5.0" --notes "Today suggests one task for the time you choose. Keep older Android previews installed. Export an encrypted agenda in Devices and import it with the same PC pairing code in Phoenix. Keep PDFs separately. Quit the previous Windows tray app before starting the native EXE." Phoenix-0.5.0.apk Phoenix-0.5.0.exe SHA256SUMS
