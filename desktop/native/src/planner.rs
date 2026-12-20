@@ -324,6 +324,10 @@ impl Default for Calendar {
     }
 }
 impl Calendar {
+    // Only navigation changes this identity. Scroll, selection and edits stay in place.
+    pub fn panel(&self) -> (bool, Option<Option<usize>>) {
+        (self.settings, self.editor.as_ref().map(|editor| editor.course))
+    }
     pub fn editing(&self) -> bool {
         self.editor.is_some()
     }

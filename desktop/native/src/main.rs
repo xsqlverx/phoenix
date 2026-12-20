@@ -69,6 +69,18 @@ impl State {
     fn lens(&self, t: f32) -> f32 {
         self.active as f32 + (self.from - self.active as f32) * (1. - self.progress(t)).powi(3)
     }
+    unsafe fn navigate(&mut self, hwnd: HWND, tab: usize) {
+        let t = self.start.elapsed().as_secs_f32();
+        self.from = self.lens(t);
+        self.active = tab;
+        self.calendar.reset();
+        self.relayout = true;
+        self.changed = t;
+        if self.motion {
+            SetTimer(Some(hwnd), 1, 16, None);
+            SetTimer(Some(hwnd), 2, 440, None);
+        }
+    }
     fn animation(&self) -> f32 {
         if self.motion {
             ((self.start.elapsed().as_secs_f32() - self.calendar.changed) / 0.28).clamp(0., 1.)
@@ -237,10 +249,11 @@ unsafe fn interact(hwnd: HWND, action: Action) {
             if s.modal || s.bench {
                 return;
             }
-            if s.active == 0 && matches!(action, Action::Edit(_) | Action::Add) {
-                s.active = 1;
-                s.from = 1.;
-                s.calendar.reset();
+            let before = s.calendar.panel();
+            let was_moving = s.motion;
+            let navigating = s.active == 0 && matches!(action, Action::Edit(_) | Action::Add);
+            if navigating {
+                s.navigate(hwnd, 1);
                 s.calendar.select(chrono::Local::now().date_naive());
                 if let Action::Edit(i) = action {
                     if let Some(day) = s.data.agenda.entries.get(i).and_then(|e| e.date.parse().ok()) {
@@ -256,12 +269,22 @@ unsafe fn interact(hwnd: HWND, action: Action) {
                 s.renderer = None;
             }
             s.relayout = true;
-            s.calendar.changed = s.start.elapsed().as_secs_f32();
-            if s.motion {
-                SetTimer(Some(hwnd), 1, 16, None);
-                SetTimer(Some(hwnd), 2, 300, None);
-            } else {
-                let _ = KillTimer(Some(hwnd), 1);
+            if !navigating && before != s.calendar.panel() {
+                s.calendar.changed = s.start.elapsed().as_secs_f32();
+                if s.motion {
+                    SetTimer(Some(hwnd), 1, 16, None);
+                    // Let an ongoing tab transition finish before returning to wave speed.
+                    SetTimer(Some(hwnd), 2, 440, None);
+                }
+            }
+            if was_moving != s.motion {
+                if s.motion {
+                    s.settled = false;
+                    SetTimer(Some(hwnd), 1, 33, None);
+                } else {
+                    let _ = KillTimer(Some(hwnd), 1);
+                    let _ = KillTimer(Some(hwnd), 2);
+                }
             }
             if s.calendar.settings {
                 SetTimer(Some(hwnd), 4, 1500, None);
@@ -470,18 +493,10 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         SELECT if wp.0 < 4 => {
             wake(hwnd);
             state(|s| {
-                let t = s.start.elapsed().as_secs_f32();
-                s.from = s.lens(t);
-                if s.active != wp.0 || wp.0 == 1 {
-                    s.calendar.reset();
+                if s.active == wp.0 {
+                    return;
                 }
-                s.active = wp.0;
-                s.relayout = true;
-                s.changed = t;
-                if s.motion {
-                    SetTimer(Some(hwnd), 1, 16, None);
-                    SetTimer(Some(hwnd), 2, 440, None);
-                }
+                s.navigate(hwnd, wp.0);
                 let _ = InvalidateRect(Some(hwnd), None, false);
             });
         }

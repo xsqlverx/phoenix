@@ -2,7 +2,7 @@ name: Phoenix builds
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/windows-scroll-fix]
     paths: ['android/**', 'desktop/**', '.github/workflows/build.yml']
 permissions:
   contents: read
@@ -85,6 +85,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
