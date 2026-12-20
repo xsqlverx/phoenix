@@ -24,7 +24,7 @@ internal val semester=listOf(
 internal val Entry.due get()=kind in setOf("deadline","assignment","lab","submission","exam")
 internal fun Agenda.visible():List<Entry>{
     val holidays=entries.filter{it.kind=="holiday"&&!it.done}.map{it.date}.toSet()
-    return entries.filterNot{it.kind=="academic"||it.kind=="class"&&it.date in holidays}
+    return entries.filterNot{it.kind=="academic"||it.kind in listOf("class","predicted")&&it.date in holidays}
 }
 
 internal fun Course.record(rows:List<Entry>)=rows.find{it.kind=="academic"&&it.subject==code}
@@ -45,6 +45,24 @@ internal fun Course.points(v:List<String>):Double? {
         else -> 5.5+(total-50)/5*0.5
     }
 }
+// Linways PRINT table: serial, subject, attended (includes duty), held, duty, two percentages.
+internal fun Course.reportHours(line:String):List<String>?{
+    val cells=line.trim().split('\t').map{it.trim()}
+    if(cells.size!=7 || cells[0].toIntOrNull()==null)return null
+    if(!cells[1].contains(code,true)&&!cells[1].equals(name,true))return null
+    val hours=cells.subList(2,5)
+    if(hours.any{it.toIntOrNull()==null})return null
+    return hours.takeIf{valid(listOf("")+it+listOf("",""))}
+}
+
+internal fun Agenda.forecast(code:String,topics:List<String>,now:java.time.LocalDateTime):List<Entry>{
+    val slots=visible().filter{e->
+        e.kind=="class"&&!e.done&&e.subject==code&&java.time.LocalDateTime.parse(e.date+"T"+e.time)>now&&
+        entries.none{it.subject==code&&it.date==e.date&&it.time==e.time&&it.kind in listOf("predicted","confirmed")}
+    }.distinctBy{it.date to it.time}
+    return slots.zip(topics){slot,topic->Entry(topic,slot.date,slot.time,kind="predicted",subject=code)}
+}
+
 internal fun attendance(v:List<String>):String {
     val n=v[2].toIntOrNull()?:0
     val p=v[1].toIntOrNull()?:0
@@ -75,6 +93,18 @@ internal fun Semester(data:Study,close:()->Unit,commit:Commit) {
                 val grades=semester.mapNotNull{s->s.points(if(s==c)v else fields(s.record(rows)))?.times(s.weight)}
                 Text(if(grades.size==7)String.format(Locale.ROOT,"Projected SGPA   %.2f / 10",grades.sum()/22) else "SGPA   ·   ${grades.size}/7 graded courses entered")
                 Text("Assumes exam eligibility. Enter credited hours including duty leave once.")
+                var importing by remember{mutableStateOf(false)}
+                TextButton(onClick={importing=!importing}){Text("Paste a Linways attendance row")}
+                if(importing){
+                    var report by remember{mutableStateOf("")}
+                    OutlinedTextField(report,{report=it.take(800)},label={Text("7 tab-separated cells including course")})
+                    val hours=c.reportHours(report)
+                    if(hours==null)Text("Match the selected subject and include the serial number and both percentages.")
+                    else OutlinedButton(onClick={
+                        v=listOf(v.first())+hours+v.drop(4)
+                        importing=false
+                    }){Text("Use ${hours[0]} of ${hours[1]} h · ${hours[2]} duty")}
+                }
                 val labels=listOf("Faculty","Attended","Held","Duty leave","CIA / ${c.cia}","Expected ESE / ${100-c.cia}")
                 for(group in listOf(listOf(0),listOf(1,2,3),if(c.weight==0)listOf(4) else listOf(4,5))){
                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)){
@@ -103,6 +133,27 @@ internal fun Semester(data:Study,close:()->Unit,commit:Commit) {
                 }){Text("Save course")}
                 if(old!=c.record(rows))Text("Updated elsewhere. Reopen this course.")
                 Materials(c)
+                var plan by remember{mutableStateOf("")}
+                Text("Predict coverage from a subject planner")
+                OutlinedTextField(plan,{plan=it.take(2000)},label={Text("Next topics, one per class")},minLines=2)
+                val topics=plan.lines().map{it.trim()}.filter{it.isNotEmpty()}
+                if(topics.isNotEmpty()){
+                    if(topics.any{it.length>80||it.any{ch->ch.isISOControl()}})Text("Use 1–80 characters per topic.")
+                    else{
+                        val predicted=remember(topics,rows){data.agenda.forecast(c.code,topics,java.time.LocalDateTime.now())}
+                        predicted.forEach{Text("Estimate  ·  "+it.date+"  "+it.time+"  "+it.title)}
+                        if(predicted.size!=topics.size)Text("Add enough upcoming S2 classes first.")
+                        else Button(enabled=fields(old)==v,onClick={
+                            commit("Predictions added"){s->
+                                check(s.agenda==data.agenda)
+                                s.copy(agenda=s.agenda.merge(Agenda(predicted)))
+                            }
+                            close()
+                        }){Text("Add predictions")}
+                        if(fields(old)!=v)Text("Save course edits before adding predictions.")
+                        Text("Edit a prediction to Confirmed topic after the lecture.")
+                    }
+                }
                 Text("Next classes   ·   Syllabus modules pending")
                 data.agenda.visible().filter{it.kind=="class"&&it.subject==c.code&&it.date>=LocalDate.now().toString()}.take(5).forEach{Text("${it.date}   ${it.time}   ${it.title}")}
             }

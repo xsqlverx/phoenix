@@ -105,7 +105,7 @@ class AgendaWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,para
         val prefs=ctx.settings()
         val now=LocalDateTime.now()
         if(!prefs.getBoolean("alerts",false)||now.hour !in 7..19)return Result.success()
-        val rows=Link.snapshot(ctx).visible()
+        val rows=Link.snapshot(ctx).visible().filterNot{it.kind in listOf("confirmed","holiday")}
         val day=now.toLocalDate().toString()
         val today=rows.filter{it.date==day}
         if(today.any{it.kind=="class"&&Duration.between(LocalTime.parse(it.time),now.toLocalTime()).toMinutes() in 0L..59L})return Result.success()

@@ -11,6 +11,12 @@ fn main() {
     } else {
         let key = std::fs::read_to_string("test.key").unwrap();
         let load = |s| Agenda::open(&std::fs::read(s).unwrap(), &key).unwrap();
+        let material = std::fs::read("material.bin").unwrap();
+        let pdf = phoenix_study::open_material(&material, &key, "test/A205MAT01/example").unwrap();
+        assert_eq!(pdf, b"%PDF-synthetic");
+        let data = load("academic.phx");
+        assert_eq!(data.entries[0].kind, "academic");
+        std::fs::write("academic-return.phx", data.seal(&key).unwrap()).unwrap();
         let mut pc = load("pc.phx");
         pc.entries
             .push(Entry::new("Offline PC", "2028-03-03", "09:00").unwrap());

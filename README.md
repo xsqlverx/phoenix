@@ -10,6 +10,20 @@ Use **Phoenix-Native** on Windows and **Phoenix-Android-preview** on Android fro
 - **Android** — Swipe the week in Calendar or tap the date to jump. Use **+** to add an entry and tap a session to expand it. The top-right **Devices** button shows sync status once paired.
 - **Motion** — Both versions retain the violet wave and glass dock. Windows pauses the wave after ten seconds without input. Motion controls are in **Sync** on Windows and **Devices** on Android.
 
+## 0.4.0 · AISAT CSE semester 2
+
+Keep the accepted 0.3.1 Android app. This preview has a separate app ID and a temporary CI signing certificate. Sync the old app first, turn off its background sync, quit the previous PC version from the tray, then pair the new app to the same PC with the existing code. The PC keeps its local profile. Keep an encrypted backup before switching. Older builds cannot read new academic entry types.
+
+Open **S2** on either device. Choose the subject, enter faculty, total credited attendance including duty leave, hours held, duty leave, CIA and expected ESE. Save before switching subjects. The standard attendance projection uses 75% without individual relaxations. GP assumes exam eligibility and requires 40% of ESE and 50% overall. SGPA waits for all seven graded courses (22 credits). Health and Wellness earns one credit outside SGPA. Enter whole marks and hours. Concurrent edits to the same course follow the calendar revision rule.
+
+Sources are the [regular CSE curriculum, page 2](https://aisat.ac.in/wp-content/uploads/2026/08/CSE_CURRICULUM_2026.pdf?swcfpc=1), [AISAT 2026 regulations, R 7.10, 7.21 and 9](https://aisat.ac.in/wp-content/uploads/2026/11/5.-AISAT-BTech-Regulation-2026_final-1.pdf) and [syllabus index](https://aisat.ac.in/autonomous/aisat/). S2 modules, staff and dates are unpopulated until supplied. Android accepts a tab-separated row copied from the Linways attendance table when its seven columns and subject match. Check the preview before saving. Phoenix does not sign into Linways.
+
+- Use **+** to schedule recurring classes, assignments, lab records, submissions and exams. On Windows cycle types with the arrows. Holidays hide classes and estimates for that date until marked done. A completed submission is a local checklist item. Phoenix never submits coursework.
+- In Android **S2**, paste ordered topics from a planner to preview one estimate per upcoming unplanned class. Saved estimates are snapshots. Edit their type to confirm coverage. Recheck them after timetable changes.
+- Share a PDF up to 10 MB to Phoenix on Android and select a course. **S2** offers a copy. After pairing, sync sends the PDF to the PC under **Documents/Phoenix/course code** as a normal readable file. PDFs travel separately from backups, phone to PC only. Share only files you want copied there.
+- **Devices** offers optional reminders and WhatsApp filtering. Android notification access covers all apps. Phoenix checks standard WhatsApp notifications for an exact chat title and retains only the latest matching category, date and optional course code locally. Use **+** to review it. Supported dates include today, tomorrow and day/month/four-digit year. Missing or grouped notifications can prevent detection. Revoke access in Android settings to stop system delivery.
+- Android Today and Review show countdowns. Best-effort reminders run between 7 am and 8 pm and defer during each 60-minute lecture slot. Enter consecutive hours for longer sessions. Android may delay scheduled work.
+
 ## Keep your 0.2.1 entries
 
 The 0.3.0 Android calendar preview installs separately. GitHub runners use temporary preview signing keys. Keep the old installation, APK, backup and private code until you've confirmed your entries. Windows reuses the same user profile.

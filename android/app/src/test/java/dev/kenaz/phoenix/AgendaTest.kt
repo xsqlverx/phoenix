@@ -26,6 +26,18 @@ class AgendaTest {
         assertNull(suggestion("assignment 10/01/2027 to 12/01/2027",today))
         assertNull(suggestion("See you tomorrow",today))
     }
+    @Test fun planner(){
+        val c=semester.first()
+        val line="1\tA205MAT01\t7\t8\t2\t87.5\t62.5"
+        assertEquals(listOf("7","8","2"),c.reportHours(line))
+        assertNull(semester[1].reportHours(line))
+        val lab=Entry("Lab","2027-02-01","09:00",kind="class",subject=c.code)
+        val holiday=Entry("Holiday",lab.date,"00:00",kind="holiday",subject="Campus")
+        val rows=Agenda(listOf(holiday)).schedule(lab,3)
+        val result=rows.forecast(c.code,listOf("Topic"),java.time.LocalDateTime.parse("2027-01-31T09:00"))
+        assertEquals("2027-02-08",result.single().date)
+        assertEquals("predicted",result.single().kind)
+    }
     @Test fun timetable() {
         val lab = Entry("Lab", "2028-02-22", "09:00", kind = "class", subject = "Example")
         val schedule = Agenda().schedule(lab, 3)
@@ -50,7 +62,14 @@ class AgendaTest {
                 Entry("Offline phone", "2028-03-01", "12:00", kind = "deadline", subject = "Sample"))))
             assertEquals(edited, edited.merge(phone))
             File(dir, "phone.phx").writeBytes(edited.seal(key))
+            val nonce=ByteArray(12).also{java.security.SecureRandom().nextBytes(it)}
+            val encrypted=Agenda.cipher(javax.crypto.Cipher.ENCRYPT_MODE,key,nonce,
+                "PhoenixPDF/1/test/A205MAT01/example".toByteArray()).doFinal("%PDF-synthetic".toByteArray())
+            File(dir,"material.bin").writeBytes(nonce+encrypted)
+            val course=Entry("Demo|6|8|1|30|45","2027-01-01","00:00",kind="academic",subject="A205MAT01",done=true)
+            File(dir,"academic.phx").writeBytes(Agenda(listOf(course)).seal(key))
             step("receive")
+            assertEquals(course,Agenda.open(File(dir,"academic-return.phx").readBytes(),key).entries.single())
             val result = Agenda.open(File(dir, "return.phx").readBytes(), key)
             assertEquals(3, result.entries.size)
             assertEquals("deadline", result.entries[1].kind)

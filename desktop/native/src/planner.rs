@@ -560,8 +560,10 @@ impl Calendar {
             .filter(|e| e.kind == "holiday" && !e.done)
             .map(|e| &e.date)
             .collect();
-        let visible =
-            |e: &Entry| e.kind != "academic" && !(e.kind == "class" && holidays.contains(&e.date));
+        let visible = |e: &Entry| {
+            e.kind != "academic"
+                && !(matches!(e.kind.as_str(), "class" | "predicted") && holidays.contains(&e.date))
+        };
         let date = self.day.to_string();
         let mut rows: Vec<_> = items
             .iter()
@@ -666,7 +668,7 @@ impl Calendar {
             }
             let expanded = self.expanded == Some(i);
             let tint = match e.kind.as_str() {
-                "deadline" => 0xffab97,
+                "deadline" | "assignment" | "exam" | "lab" | "submission" => 0xffab97,
                 "class" => 0xb998ff,
                 _ => 0x74dfc5,
             };
@@ -886,7 +888,7 @@ impl Calendar {
                             303. + (i / 4) as f32 * 24.,
                             sw / 4. - 3.,
                             22.,
-                            c.0,
+                            &c.0[4..],
                             Subject(i),
                             ed.values[1] == c.0,
                         );
@@ -898,7 +900,7 @@ impl Calendar {
                         &mut s,
                         3,
                         side + sw * 0.51,
-                        346.,
+                        353.,
                         sw * 0.49,
                         "WEEKS  /  1–24",
                     );
@@ -1056,7 +1058,13 @@ impl Calendar {
                         sw,
                         11.,
                         VIOLET,
-                        format!("{}  ·  {}", d.format("%a %e %b"), e.time),
+                        format!(
+                            "{}  ·  {}  ·  {:+}d  {}",
+                            d.format("%a %e %b"),
+                            e.time,
+                            (d - today).num_days(),
+                            e.kind
+                        ),
                     );
                     s.label(side, pos + 19., sw, 14., WHITE, &e.title);
                     pos += 46.;

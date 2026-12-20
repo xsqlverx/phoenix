@@ -100,7 +100,7 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
     var semesterOpen by remember { mutableStateOf(false) }
     val rows=remember(data.agenda){data.agenda.visible()}
     val today=now.toLocalDate()
-    val pending=remember(rows){rows.filterNot{it.done}}
+    val pending=remember(rows){rows.filterNot{it.done||it.kind in listOf("confirmed","holiday")}}
     val context=LocalContext.current
     BackHandler(enabled=active!=0){active=0}
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()){
@@ -198,7 +198,7 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit) {
                                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xb96f17e2),Color(0xe21f102f)))).clickable{selected=LocalDate.parse(next.date).toEpochDay();active=1}.padding(21.dp)){
                                         Caption("Up next   /   "+next.time)
                                         Text(next.title,Modifier.padding(top=10.dp),fontSize=23.sp,fontWeight=FontWeight.Medium)
-                                        Text(next.subject.ifBlank{next.date}+"   →",Modifier.padding(top=6.dp),color=muted)
+                                        Text(next.date+"   ·   "+next.subject+"   →",Modifier.padding(top=6.dp),color=muted)
                                     }
                                 }
                             }
