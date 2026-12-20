@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(48, 96, 48, 96)
             }
             panel.addView(android.widget.TextView(this).apply {
-                text = "Phoenix 0.4.3 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                text = "Phoenix 0.5.0 closed unexpectedly\n\n$details\n\nThis report stays on your device."
                 textSize = 17f
                 setTextIsSelectable(true)
             })
@@ -90,7 +90,7 @@ private val rim = Brush.linearGradient(listOf(Color(0x98ffffff), Color(0x18fffff
 
 @Composable
 internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit,editorCommit:EditorCommit) {
-    var active by rememberSaveable { mutableIntStateOf(1) }
+    var active by rememberSaveable { mutableIntStateOf(0) }
     var selected by rememberSaveable { mutableStateOf(now.toLocalDate().toEpochDay()) }
     var devices by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
@@ -184,7 +184,11 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit,edi
                     }
                     key(page,focus){
                         LazyColumn(verticalArrangement=Arrangement.spacedBy(11.dp),contentPadding=PaddingValues(bottom=84.dp)){
-                            if(page==0 || page==3){
+                            if(page==0) item {
+                                NowCard(rows,now){edit=it;adding=true}
+                                UpdatePanel(false)
+                            }
+                            if(page==3){
                                 pending.filter{it.due}.take(if(page==0)2 else 5).forEach{e->
                                     item{
                                         val days=LocalDate.parse(e.date).toEpochDay()-today.toEpochDay()
@@ -193,16 +197,6 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit,edi
                                             days==0L->"Today ${e.time}"
                                             else->"In ${days}d"
                                         },Modifier.clickable{selected=LocalDate.parse(e.date).toEpochDay();active=1}.padding(6.dp),color=Color(0xffd5baff))
-                                    }
-                                }
-                            }
-                            if(page==0){
-                                val next=pending.firstOrNull{it.date>today.toString()||it.date==today.toString()&&it.time>=now.format(hm)}
-                                if(next!=null) item{
-                                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xb96f17e2),Color(0xe21f102f)))).clickable{selected=LocalDate.parse(next.date).toEpochDay();active=1}.padding(21.dp)){
-                                        Caption("Up next   /   "+next.time)
-                                        Text(next.title,Modifier.padding(top=10.dp),fontSize=23.sp,fontWeight=FontWeight.Medium)
-                                        Text(next.date+"   ·   "+next.subject+"   →",Modifier.padding(top=6.dp),color=muted)
                                     }
                                 }
                             }

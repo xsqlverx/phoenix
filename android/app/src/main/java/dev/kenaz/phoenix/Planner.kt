@@ -136,6 +136,7 @@ internal fun Devices(data: Study, busy: Boolean, close: () -> Unit, commit: Comm
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            UpdatePanel(true)
             AcademicSettings()
             Text("Devices", fontSize = 30.sp, fontWeight = FontWeight.Light)
             Text(if (data.host.isEmpty()) "Open Sync on your PC and enable Tailscale. Enter its address and private code once."

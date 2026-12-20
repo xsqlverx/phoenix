@@ -8,17 +8,15 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.kenaz.phoenix"
+        applicationId = "dev.kenaz.phoenix.stable"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.4.3"
+        versionCode = 11
+        versionName = "0.5.0"
     }
 
     buildTypes {
         release {
-            applicationIdSuffix = ".phase2"
-            signingConfig = signingConfigs.getByName("debug")
             // Keep readable frames for the on-device recovery screen.
             isMinifyEnabled = false
             isShrinkResources = false
@@ -26,7 +24,7 @@ android {
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
 }
 
 dependencies {

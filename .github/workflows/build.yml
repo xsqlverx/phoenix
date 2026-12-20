@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   android:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -32,19 +33,34 @@ jobs:
           echo "PHOENIX_INTEROP=$GITHUB_WORKSPACE/desktop/study/target/debug/examples/interop" >> "$GITHUB_ENV"
       - run: bash gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
         working-directory: android
+      - name: Sign release and verify permanent certificate
+        env:
+          STORE: ${{ secrets.PHOENIX_STORE }}
+          PASS: ${{ secrets.PHOENIX_PASS }}
+        run: |
+          set -eu
+          umask 077
+          key="$RUNNER_TEMP/phoenix.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$STORE" | base64 -d > "$key"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          cd android/app/build/outputs/apk/release
+          "$signer" sign --ks "$key" --ks-pass env:PASS --out app-release.apk app-release-unsigned.apk
+          "$signer" verify --print-certs app-release.apk | tee "$RUNNER_TEMP/cert"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: b14d6b7f9d48593f00eec5ca644fb3b7f2815d11898f925831d22824cd1fc296' "$RUNNER_TEMP/cert"
       - name: Verify signed launcher APK
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='dev.kenaz.phoenix.phase2'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='11' versionName='0.5.0'" "$RUNNER_TEMP/badging.txt"
           grep -F "launchable-activity: name='dev.kenaz.phoenix.MainActivity'" "$RUNNER_TEMP/badging.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Phoenix-Android-preview
+          name: Phoenix-Android
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
