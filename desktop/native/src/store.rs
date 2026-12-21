@@ -12,6 +12,9 @@ use windows::{
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Study {
     pub agenda: Agenda,
+    // Local removal is independent of the phone's additive merge protocol.
+    #[serde(default)]
+    removed_on_pc: std::collections::BTreeSet<String>,
     pub code: String,
     pub motion: bool,
     #[serde(default)]
@@ -25,6 +28,7 @@ impl Default for Study {
     fn default() -> Self {
         Self {
             agenda: Agenda::default(),
+            removed_on_pc: Default::default(),
             code: token(),
             motion: true,
             focus_minutes: 15,
@@ -74,6 +78,24 @@ fn path() -> DataResult<PathBuf> {
     Ok(p.join("study-v1.dat"))
 }
 impl Study {
+    pub fn remove_local(&mut self, original: &phoenix_study::Entry) -> DataResult<()> {
+        let index = self.agenda.entries.iter().position(|e| e == original && e.kind != "academic")
+            .ok_or("Changed elsewhere. Reopen this session.")?;
+        self.removed_on_pc.insert(self.agenda.entries.remove(index).id);
+        Ok(())
+    }
+    pub fn merge_phone(&mut self, mut incoming: Agenda) -> DataResult<usize> {
+        incoming.entries.retain(|e| !self.removed_on_pc.contains(&e.id));
+        self.agenda.merge(incoming)
+    }
+    pub fn restore_backup(&mut self, incoming: Agenda) -> DataResult<usize> {
+        let changes = self.agenda.merge(incoming)?;
+        for e in &self.agenda.entries {
+            self.removed_on_pc.remove(&e.id);
+        }
+        Ok(changes)
+    }
+
     pub fn load() -> DataResult<Self> {
         let file = path()?;
         let bytes = match fs::read(&file) {

@@ -14,6 +14,24 @@ use windows_numerics::Vector2;
 
 use crate::store::Study;
 use chrono::{Local, Timelike};
+fn preview(data: &Study, tab: usize) -> Option<&phoenix_study::Entry> {
+    let entries = &data.agenda.entries;
+    let mut sessions = entries.iter().filter(|e| crate::planner::visible_session(e, entries));
+    match tab {
+        2 => sessions.next_back(),
+        3 => {
+            let mut pending = sessions.filter(|e| !e.done);
+            pending.clone().find(|e| e.kind == "deadline").or_else(|| pending.next())
+        }
+        _ => None,
+    }
+}
+
+pub fn preview_target(data: &Study, tab: usize) -> Option<(chrono::NaiveDate, usize)> {
+    let item = preview(data, tab)?;
+    Some((item.date.parse().ok()?, data.agenda.entries.iter().position(|e| e.id == item.id)?))
+}
+
 fn pages(data: &Study) -> [[String; 9]; 4] {
     let now = Local::now();
     let date = now.date_naive().to_string();
@@ -38,12 +56,8 @@ fn pages(data: &Study) -> [[String; 9]; 4] {
             .copied()
             .find(|e| !e.done)
             .or_else(|| today.first().copied()),
-        all.last(),
-        pending
-            .iter()
-            .copied()
-            .find(|e| e.kind == "deadline")
-            .or_else(|| pending.first().copied()),
+        preview(data, 2),
+        preview(data, 3),
     ];
     let tabs = [
         (

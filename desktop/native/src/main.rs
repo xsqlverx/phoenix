@@ -216,11 +216,37 @@ unsafe fn schedule(hwnd: HWND) {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
+// A modal dialog pumps window messages. Release the State borrow first.
+unsafe fn confirm_change(hwnd: HWND, deleting: bool) -> bool {
+    let mut prompt = false;
+    let mut blocked = false;
+    state(|s| {
+        blocked = s.modal;
+        if !blocked && (deleting || s.calendar.dirty()) {
+            prompt = true;
+            s.modal = true;
+        }
+    });
+    if !prompt { return !blocked }
+    let message = if deleting {
+        w!("Delete this session from this PC and discard any edits? The phone copy will stay and will no longer sync to this PC.")
+    } else {
+        w!("Discard your unsaved changes? Choose No to keep editing.")
+    };
+    let answer = MessageBoxW(Some(hwnd), message, w!("Phoenix"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+    state(|s| s.modal = false);
+    answer == IDYES
+}
+
 unsafe fn interact(hwnd: HWND, action: Action) {
     if action == Action::None {
         return;
     }
     wake(hwnd);
+    if matches!(action, Action::Cancel | Action::Add | Action::Edit(_) | Action::Settings |
+        Action::CoursePage(_) | Action::Delete) && !confirm_change(hwnd, action == Action::Delete) {
+        return;
+    }
     let mut copy = None;
     if matches!(action, Action::Export | Action::Import | Action::Rotate) {
         state(|s| {
@@ -265,7 +291,7 @@ unsafe fn interact(hwnd: HWND, action: Action) {
                 s.calendar.feedback(e);
             }
             s.motion = s.system_motion && s.data.motion;
-            if matches!(action, Action::Done(_) | Action::Save) {
+            if matches!(action, Action::Done(_) | Action::Delete) || (action == Action::Save && !s.calendar.editing()) {
                 s.renderer = None;
             }
             s.relayout = true;
@@ -414,13 +440,20 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
         }
         WM_CHAR => {
+            if matches!(wp.0, 9 | 13 | 27) { return LRESULT(0) }
+            let mut button = Action::None;
             state(|s| {
+                if wp.0 == 32 && s.active == 1 && s.calendar.editing() {
+                    button = s.calendar.activate(true);
+                    if button != Action::None { return }
+                }
                 if s.active == 1 && s.calendar.editing() && !s.bench {
                     s.calendar.character(wp.0 as u16);
                     s.relayout = true;
                     let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             });
+            if button != Action::None { interact(hwnd, button); }
         }
         WM_LBUTTONUP => {
             wake(hwnd);
@@ -446,11 +479,19 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(1), LPARAM(0));
                 }
                 let _ = PostMessageW(Some(hwnd), WM_APP + 7, WPARAM(0), LPARAM(0));
-            } else if ((right - 203.0..=right - 115.).contains(&x) && (25.0..=59.).contains(&y))
-                || (active > 1
-                    && (right - 308.0..=right).contains(&x)
-                    && (h * 0.54..=h * 0.54 + 130.).contains(&y))
+            } else if active > 1 && (right - 308.0..=right).contains(&x)
+                && (h * 0.54..=h * 0.54 + 130.).contains(&y)
             {
+                state(|s| {
+                    let target = render::preview_target(&s.data, active);
+                    s.navigate(hwnd, 1);
+                    if let Some((day, index)) = target {
+                        s.calendar.select(day);
+                        let _ = s.calendar.act(Action::Expand(index), &mut s.data);
+                    }
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                });
+            } else if (right - 203.0..=right - 115.).contains(&x) && (25.0..=59.).contains(&y) {
                 let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
             } else if (w / 2. - 176.0..w / 2. + 176.).contains(&x)
                 && (34.0..=92.).contains(&(h - y))
@@ -473,8 +514,19 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             if wp.0 == 27 {
                 interact(hwnd, Action::Cancel);
             } else if editing {
-                if wp.0 == 13 {
-                    interact(hwnd, Action::Save);
+                if wp.0 == 9 {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+                    let reverse = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                    state(|s| {
+                        if s.relayout { s.arrange(hwnd); }
+                        s.calendar.tab(reverse);
+                        s.relayout = true;
+                    });
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                } else if wp.0 == 13 {
+                    let mut action = Action::None;
+                    state(|s| action = s.calendar.activate(false));
+                    interact(hwnd, action);
                 }
             } else if wp.0 == 80 || wp.0 == 13 {
                 let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
@@ -492,6 +544,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         SELECT if wp.0 < 4 => {
             wake(hwnd);
+            if wp.0 != 1 && !confirm_change(hwnd, false) { return LRESULT(0) }
             state(|s| {
                 if s.active == wp.0 {
                     return;
@@ -513,12 +566,12 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 schedule(hwnd);
             }
             WM_RBUTTONUP => {
-                let _ = DestroyWindow(hwnd);
+                if confirm_change(hwnd, false) { let _ = DestroyWindow(hwnd); }
             }
             _ => {}
         },
         QUIT => {
-            let _ = DestroyWindow(hwnd);
+            if confirm_change(hwnd, false) { let _ = DestroyWindow(hwnd); }
         }
         WM_DESTROY => {
             // Release Direct2D/DXGI before process teardown, on the owning thread.
