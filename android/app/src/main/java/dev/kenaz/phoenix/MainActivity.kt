@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(48, 96, 48, 96)
             }
             panel.addView(android.widget.TextView(this).apply {
-                text = "Phoenix 0.5.0 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                text = "Phoenix 0.5.1 closed unexpectedly\n\n$details\n\nThis report stays on your device."
                 textSize = 17f
                 setTextIsSelectable(true)
             })
@@ -179,7 +179,10 @@ internal fun Phoenix(data:Study,now:LocalDateTime,busy:Boolean,commit:Commit,edi
                     val marker=if(page<2&&focus==today)list.indexOfFirst{it.time>=now.format(hm)}.let{if(it<0)list.size else it} else -1
                     Row(Modifier.fillMaxWidth().padding(bottom=10.dp),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){
                         Caption(when(page){0->"Today";1->focus.dayOfWeek.name;2->"By subject";else->"Due first"})
-                        if(page==1) Text("Today",Modifier.clickable{selected=today.toEpochDay()}.padding(6.dp),color=Color(0xffe3cdff))
+                        if(page==0) TextButton(onClick={
+                            context.startActivity(android.content.Intent(context,BriefActivity::class.java))
+                        }) { Text("Morning briefing  →") }
+                        else if(page==1) Text("Today",Modifier.clickable{selected=today.toEpochDay()}.padding(6.dp),color=Color(0xffe3cdff))
                         else Text("${list.count{!it.done}} left",color=muted,fontSize=13.sp)
                     }
                     key(page,focus){

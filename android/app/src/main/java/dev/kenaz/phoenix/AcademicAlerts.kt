@@ -142,7 +142,7 @@ internal fun AcademicSettings(){
     }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){enable(it)}
     Text("Academic alerts",style=MaterialTheme.typography.titleLarge)
-    Text("Daily summary and approaching deadlines, 07–20h. Quiet during scheduled classes, including extended labs.")
+    Text("Approaching deadlines, 07–20h. Daily summary skips days with Morning Briefing enabled. Quiet during scheduled classes, including extended labs.")
     OutlinedButton(onClick={
         if(!alerts&&Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         else enable(!alerts)
@@ -219,7 +219,8 @@ class AgendaWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,para
         val today=rows.filter{it.date==day}
         val due=rows.filter{it.due&&!it.done&&Duration.between(now,LocalDateTime.parse(it.date+"T"+it.time)).toMinutes() in 0L..120L}
         val key=due.joinToString{it.stamp}
-        if(prefs.getString("day",null)==day&&(due.isEmpty()||prefs.getString("due",null)==key))return Result.success()
+        val summaryCovered=ctx.morningPrefs().getBoolean("enabled",false) || prefs.getString("day",null)==day
+        if(summaryCovered&&(due.isEmpty()||prefs.getString("due",null)==key))return Result.success()
         val manager=ctx.getSystemService(NotificationManager::class.java)
         if(!manager.areNotificationsEnabled())return Result.success()
         manager.createNotificationChannel(NotificationChannel("agenda","Study reminders",NotificationManager.IMPORTANCE_DEFAULT))
