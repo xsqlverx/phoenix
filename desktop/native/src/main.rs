@@ -34,6 +34,7 @@ const SELECT: u32 = WM_APP + 2;
 const QUIT: u32 = WM_APP + 3;
 const CLOCK: u32 = WM_APP + 4;
 const PLAN: u32 = WM_APP + 5;
+const TOGGLE_NAV_MSG: u32 = WM_APP + 6;
 
 const TIMER_WAVE: usize = 1;
 const TIMER_SETTLE: usize = 2;
@@ -618,7 +619,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             sync_timers(hwnd);
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
-        WM_APP + 6 => {
+        TOGGLE_NAV_MSG => {
             // Benchmark / automation hook to toggle the glass nav drawer cleanly.
             interact(hwnd, Action::ToggleNav);
         }
