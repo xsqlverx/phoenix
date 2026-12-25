@@ -39,15 +39,17 @@ class ReceivePdf:ComponentActivity(){
             return
         }
         setContent{
-            MaterialTheme(colorScheme=darkColorScheme()){
-                Surface(Modifier.fillMaxSize()){
-                    Column(Modifier.verticalScroll(rememberScrollState()).padding(26.dp)){
-                        Text("Save PDF   /   S2",style=MaterialTheme.typography.headlineMedium)
-                        Text("Up to 10 MB. Sync keeps both devices’ PDFs under Documents / Phoenix by course.")
+            MaterialTheme(colorScheme=PhoenixColorScheme){
+                Surface(Modifier.fillMaxSize(),color=PhoenixPalette.Bg,contentColor=PhoenixPalette.TextPrimary){
+                    Column(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(24.dp),
+                        verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        Text("Save PDF · S2",style=MaterialTheme.typography.headlineMedium,color=PhoenixPalette.TextPrimary)
+                        Text("Up to 10 MB. Sync keeps both devices’ PDFs under Documents / Phoenix by course.",
+                            color=PhoenixPalette.TextSecondary,style=MaterialTheme.typography.bodySmall)
                         val scope=rememberCoroutineScope()
                         var busy by remember{mutableStateOf(false)}
                         semester.forEach{c->
-                            OutlinedButton(enabled=!busy,onClick={
+                            OutlinedButton(enabled=!busy,modifier=Modifier.fillMaxWidth(),onClick={
                                 busy=true
                                 scope.launch{
                                     val saved=runCatching{withContext(Dispatchers.IO){
@@ -57,7 +59,7 @@ class ReceivePdf:ComponentActivity(){
                                     Toast.makeText(this@ReceivePdf,if(saved)"Saved · queued for sync" else "Cannot read PDF or over 10 MB",Toast.LENGTH_LONG).show()
                                     if(saved)finish() else busy=false
                                 }
-                            }){Text(c.name)}
+                            }){Text(c.name,color=PhoenixPalette.Sky)}
                         }
                     }
                 }
@@ -80,15 +82,15 @@ internal fun Materials(c:Course){
             Toast.makeText(ctx,if(ok)"Saved PDF" else "Export failed",Toast.LENGTH_SHORT).show()
         }
     }
-    Text("Materials   ·   Share a PDF to Phoenix")
-    Text("PC folder   ·   Documents / Phoenix / "+c.code,style=MaterialTheme.typography.bodySmall)
-    Text("Copies sync both ways. Deleting one copy won't remove the other.",style=MaterialTheme.typography.bodySmall)
+    Text("Materials · Share a PDF to Phoenix",color=PhoenixPalette.TextPrimary)
+    Text("PC folder · Documents / Phoenix / "+c.code,style=MaterialTheme.typography.bodySmall,color=PhoenixPalette.TextSecondary)
+    Text("Copies sync both ways. Deleting one copy won't remove the other.",style=MaterialTheme.typography.bodySmall,color=PhoenixPalette.TextMuted)
     val sync by Link.status.collectAsState()
     val files by produceState<List<File>>(emptyList(),sync,c){value=withContext(Dispatchers.IO){index(ctx,c).values.toList()}}
     files.forEach{f->
         val label=ctx.getSharedPreferences("pdf-names",0).getString(c.code+f.name,null)
         val name=(label?.removeSuffix(".pdf")?:c.code)+"-"+f.name.take(8)+".pdf"
-        TextButton(onClick={selected=f;export.launch(name)}){Text("Save copy   ·   $name   ·   ${f.length()/1000} KB")}
+        TextButton(onClick={selected=f;export.launch(name)}){Text("Save copy · $name · ${f.length()/1000} KB",color=PhoenixPalette.Sky)}
     }
 }
 

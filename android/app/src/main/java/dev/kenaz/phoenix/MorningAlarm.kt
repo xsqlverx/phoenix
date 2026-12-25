@@ -34,8 +34,9 @@ class MorningAlarm:BroadcastReceiver(){
         if(!manager.areNotificationsEnabled())return
         manager.createNotificationChannel(NotificationChannel(BRIEF_CHANNEL,"Morning briefing",NotificationManager.IMPORTANCE_DEFAULT))
         if(manager.getNotificationChannel(BRIEF_CHANNEL)?.importance==NotificationManager.IMPORTANCE_NONE)return
-        val tap=PendingIntent.getActivity(ctx,ID,Intent(ctx,BriefActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE)
+        val tap=PendingIntent.getActivity(ctx,ID,Intent(ctx,MainActivity::class.java)
+            .putExtra("phoenix_tab","briefing")
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE)
         val note=Notification.Builder(ctx,BRIEF_CHANNEL)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle("Good morning")
