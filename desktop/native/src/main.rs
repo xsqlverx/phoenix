@@ -17,7 +17,7 @@ use std::{cell::RefCell, time::Instant};
 use store::Study;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::{
-    core::{w, PCWSTR, Result},
+    core::{w, Result, PCWSTR},
     Win32::{
         Foundation::*,
         Graphics::{
@@ -55,6 +55,8 @@ struct State {
     settled: bool,
     changed: f32,
     from: f32,
+    nav_from: f32,
+    nav_changed: f32,
     active: usize,
     ready: bool,
     motion: bool,
@@ -85,6 +87,16 @@ impl State {
 
     fn lens(&self, t: f32) -> f32 {
         self.active as f32 + (self.from - self.active as f32) * (1. - self.progress(t)).powi(3)
+    }
+
+    fn nav_progress(&self, t: f32) -> f32 {
+        let target = if self.calendar.nav_open { 1. } else { 0. };
+        if !self.motion || self.nav_changed < 0. {
+            return target;
+        }
+        let u = ((t - self.nav_changed) / 0.28).clamp(0., 1.);
+        let eased = 1. - (1. - u).powi(3);
+        (self.nav_from + (target - self.nav_from) * eased).clamp(0., 1.)
     }
 
     fn animation(&self) -> f32 {
@@ -141,6 +153,7 @@ impl State {
             self.phase,
             self.lens(t),
             self.progress(t),
+            self.nav_progress(t),
             &self.calendar,
             self.animation(),
         )?;
@@ -198,7 +211,7 @@ unsafe fn wake(hwnd: HWND) {
 unsafe fn sync_timers(hwnd: HWND) {
     let visible = IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool();
     state(|s| {
-        if visible && s.active == 3 {
+        if visible && (s.active == 3 || s.active == 4) {
             SetTimer(Some(hwnd), TIMER_SYNC_POLL, 1500, None);
         } else {
             let _ = KillTimer(Some(hwnd), TIMER_SYNC_POLL);
@@ -226,7 +239,9 @@ unsafe fn schedule(hwnd: HWND) {
                 SetTimer(
                     Some(hwnd),
                     TIMER_WAVE,
-                    if s.start.elapsed().as_secs_f32() - s.changed < 0.42 {
+                    if s.start.elapsed().as_secs_f32() - s.changed < 0.42
+                        || s.start.elapsed().as_secs_f32() - s.nav_changed < 0.30
+                    {
                         16
                     } else {
                         33
@@ -246,6 +261,14 @@ unsafe fn interact(hwnd: HWND, action: Action) {
     }
     wake(hwnd);
     if let Action::Tab(tab) = action {
+        state(|s| {
+            if s.calendar.nav_open {
+                let t = s.start.elapsed().as_secs_f32();
+                s.nav_from = s.nav_progress(t);
+                s.nav_changed = t;
+                s.calendar.nav_open = false;
+            }
+        });
         let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
         return;
     }
@@ -274,28 +297,44 @@ unsafe fn interact(hwnd: HWND, action: Action) {
         }
     } else {
         state(|s| {
-            if s.modal || s.bench {
+            if s.modal || (s.bench && !matches!(action, Action::ToggleNav | Action::CloseNav)) {
                 return;
             }
+            let now_t = s.start.elapsed().as_secs_f32();
+            if matches!(action, Action::ToggleNav | Action::CloseNav) {
+                s.nav_from = s.nav_progress(now_t);
+                s.nav_changed = now_t;
+            } else if s.calendar.nav_open
+                && matches!(
+                    action,
+                    Action::DateJump(_)
+                        | Action::OpenPdf(_)
+                        | Action::OpenPdfRoot
+                        | Action::Edit(_)
+                        | Action::Add
+                        | Action::CoursePage(_)
+                )
+            {
+                s.nav_from = s.nav_progress(now_t);
+                s.nav_changed = now_t;
+            }
+
             if matches!(
                 action,
                 Action::Edit(_) | Action::Add | Action::CoursePage(_) | Action::DateJump(_)
             ) && s.active != 1
             {
-                let t = s.start.elapsed().as_secs_f32();
-                s.from = s.lens(t);
-                s.changed = t;
+                s.from = s.lens(now_t);
+                s.changed = now_t;
                 s.active = 1;
                 s.calendar.reset();
             } else if matches!(action, Action::FocusCapture) && s.active != 0 {
-                let t = s.start.elapsed().as_secs_f32();
-                s.from = s.lens(t);
-                s.changed = t;
+                s.from = s.lens(now_t);
+                s.changed = now_t;
                 s.active = 0;
             } else if matches!(action, Action::SelectCourse(_)) && s.active != 2 {
-                let t = s.start.elapsed().as_secs_f32();
-                s.from = s.lens(t);
-                s.changed = t;
+                s.from = s.lens(now_t);
+                s.changed = now_t;
                 s.active = 2;
                 s.calendar.refresh_pdfs();
             }
@@ -304,10 +343,10 @@ unsafe fn interact(hwnd: HWND, action: Action) {
             }
             s.motion = s.system_motion && s.data.motion;
             s.relayout = true;
-            s.calendar.changed = s.start.elapsed().as_secs_f32();
+            s.calendar.changed = now_t;
             if s.motion {
                 SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
-                SetTimer(Some(hwnd), TIMER_SETTLE, 300, None);
+                SetTimer(Some(hwnd), TIMER_SETTLE, 340, None);
             } else {
                 let _ = KillTimer(Some(hwnd), TIMER_WAVE);
             }
@@ -322,8 +361,8 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_GETMINMAXINFO => {
             let scale = GetDpiForWindow(hwnd) as f32 / 96.;
             (*(lp.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT {
-                x: (780. * scale) as i32,
-                y: (625. * scale) as i32,
+                x: (720. * scale) as i32,
+                y: (520. * scale) as i32,
             };
         }
         WM_DPICHANGED => {
@@ -349,7 +388,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_TIMER => match wp.0 {
             TIMER_SYNC_POLL => {
                 state(|s| {
-                    if s.active == 3
+                    if (s.active == 3 || s.active == 4)
                         && IsWindowVisible(hwnd).as_bool()
                         && !IsIconic(hwnd).as_bool()
                     {
@@ -410,6 +449,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                             s.phase,
                             s.lens(t),
                             s.progress(t),
+                            s.nav_progress(t),
                             &s.calendar,
                             s.animation(),
                         );
@@ -449,7 +489,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_MOUSEWHEEL => {
             let mut on = false;
-            state(|s| on = s.active == 1);
+            state(|s| on = s.active == 1 && !s.calendar.nav_open);
             if on {
                 interact(
                     hwnd,
@@ -459,7 +499,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_CHAR => {
             state(|s| {
-                if !s.bench {
+                if !s.bench && !s.calendar.nav_open {
                     if s.active == 1 && s.calendar.editing() {
                         s.calendar.character(wp.0 as u16);
                         s.relayout = true;
@@ -483,9 +523,12 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             let mut deactivated = false;
             state(|s| {
                 if !s.relayout {
-                    hit = s.calendar.scene.hit(x, y);
+                    hit = s.calendar.scene.hit_with_nav(x, y, s.calendar.nav_open);
                 }
-                if s.calendar.capture_active && hit != Action::FocusCapture && hit != Action::SubmitCapture {
+                if s.calendar.capture_active
+                    && hit != Action::FocusCapture
+                    && hit != Action::SubmitCapture
+                {
                     s.calendar.capture_active = false;
                     s.relayout = true;
                     deactivated = true;
@@ -501,16 +544,22 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             wake(hwnd);
             let mut editing = false;
             let mut capturing = false;
+            let mut nav_open = false;
             let mut active = 0usize;
             let mut lock_on = false;
             state(|s| {
                 editing = s.active == 1 && s.calendar.editing();
                 capturing = s.active == 0 && s.calendar.capture_active;
+                nav_open = s.calendar.nav_open;
                 active = s.active;
                 lock_on = s.calendar.lock_running;
             });
             if wp.0 == 27 {
-                interact(hwnd, Action::Cancel);
+                if nav_open {
+                    interact(hwnd, Action::CloseNav);
+                } else {
+                    interact(hwnd, Action::Cancel);
+                }
             } else if editing {
                 if wp.0 == 13 {
                     interact(hwnd, Action::Save);
@@ -519,7 +568,9 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 if wp.0 == 13 {
                     interact(hwnd, Action::SubmitCapture);
                 }
-            } else if wp.0 == 32 && active == 0 {
+            } else if wp.0 == 77 {
+                interact(hwnd, Action::ToggleNav);
+            } else if wp.0 == 32 && active == 0 && !nav_open {
                 interact(
                     hwnd,
                     if lock_on {
@@ -529,20 +580,23 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     },
                 );
             } else if wp.0 == 191 || wp.0 == 78 {
+                if nav_open {
+                    interact(hwnd, Action::CloseNav);
+                }
                 interact(hwnd, Action::FocusCapture);
             } else if wp.0 == 80 || wp.0 == 13 {
-                let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
+                interact(hwnd, Action::Tab(1));
             } else {
                 let tab = match wp.0 {
-                    49..=52 => wp.0 - 49,
-                    37 => (active + 3) % 4,
-                    39 | 9 => (active + 1) % 4,
+                    49..=53 => wp.0 - 49,
+                    37 => (active + 4) % 5,
+                    39 | 9 => (active + 1) % 5,
                     _ => return LRESULT(0),
                 };
-                let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
+                interact(hwnd, Action::Tab(tab));
             }
         }
-        SELECT if wp.0 < 4 => {
+        SELECT if wp.0 < 5 => {
             wake(hwnd);
             state(|s| {
                 let t = s.start.elapsed().as_secs_f32();
@@ -563,6 +617,10 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             });
             sync_timers(hwnd);
             let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+        WM_APP + 6 => {
+            // Benchmark / automation hook to toggle the glass nav drawer cleanly.
+            interact(hwnd, Action::ToggleNav);
         }
         WM_CLOSE => {
             state(|s| s.calendar.hide_code());
@@ -657,6 +715,8 @@ fn main() -> Result<()> {
                 start: Instant::now(),
                 changed: -1.,
                 from: 0.,
+                nav_from: 0.,
+                nav_changed: -1.,
                 active: 0,
                 ready: false,
                 motion: animations != 0 && data.motion,
@@ -688,8 +748,8 @@ fn main() -> Result<()> {
         let dpi = GetDpiForSystem();
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
-        let target_w = ((1100 * dpi / 96) as i32).min((sw - 48).max(780));
-        let target_h = ((690 * dpi / 96) as i32).min((sh - 64).max(625));
+        let target_w = ((1040 * dpi / 96) as i32).min((sw - 48).max(720));
+        let target_h = ((640 * dpi / 96) as i32).min((sh - 64).max(520));
         let mut r = RECT {
             right: target_w,
             bottom: target_h,
