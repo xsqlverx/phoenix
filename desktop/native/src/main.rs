@@ -241,7 +241,7 @@ unsafe fn schedule(hwnd: HWND) {
 }
 
 unsafe fn interact(hwnd: HWND, action: Action) {
-    if action == Action::None {
+    if action == Action::Idle {
         return;
     }
     wake(hwnd);
@@ -479,7 +479,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 lp.0 as i16 as f32 * scale,
                 (lp.0 >> 16) as i16 as f32 * scale,
             );
-            let mut hit = Action::None;
+            let mut hit = Action::Idle;
             let mut deactivated = false;
             state(|s| {
                 if !s.relayout {
@@ -491,7 +491,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     deactivated = true;
                 }
             });
-            if hit != Action::None {
+            if hit != Action::Idle {
                 interact(hwnd, hit);
             } else if deactivated {
                 let _ = InvalidateRect(Some(hwnd), None, false);

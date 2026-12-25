@@ -52,7 +52,7 @@ unsafe fn choose(hwnd: HWND, save: bool) -> Option<PathBuf> {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Action {
-    None,
+    Idle,
     Tab(usize),
     Date(NaiveDate),
     DateJump(NaiveDate),
@@ -251,7 +251,7 @@ impl Scene {
             mono: false,
             bold: false,
             pad_x: 0.,
-            action: Action::None,
+            action: Action::Idle,
             lane: self.lane,
         });
     }
@@ -387,10 +387,10 @@ impl Scene {
             .iter()
             .rev()
             .find(|t| {
-                t.action != Action::None && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h
+                t.action != Action::Idle && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h
             })
             .map(|t| t.action)
-            .unwrap_or(Action::None)
+            .unwrap_or(Action::Idle)
     }
 }
 
@@ -621,6 +621,14 @@ impl Calendar {
         self.expanded = None;
         self.offset = 0;
         self.capture_active = false;
+    }
+
+    pub fn synced(&mut self) {
+        self.expanded = None;
+    }
+
+    pub fn hide_code(&mut self) {
+        self.reveal = false;
     }
 
     pub fn select(&mut self, day: NaiveDate) {
@@ -1096,7 +1104,7 @@ impl Calendar {
             0.90,
             theme::BORDER,
             0.10,
-            None,
+            Idle,
         );
         s.label_bold(
             mx + 18.,
@@ -1199,7 +1207,7 @@ impl Calendar {
                     0.,
                     theme::AMBER,
                     0.55,
-                    None,
+                    Idle,
                 );
                 y += 22.;
                 marked = true;
@@ -1230,7 +1238,7 @@ impl Calendar {
                 if e.done { 0.06 } else { 0.22 },
                 Expand(i),
             );
-            s.rect(card_x, y + 12., 3., 28., 1.5, tint, if e.done { 0.35 } else { 0.95 }, None);
+            s.rect(card_x, y + 12., 3., 28., 1.5, tint, if e.done { 0.35 } else { 0.95 }, Idle);
             let prefix = if e.kind.is_empty() {
                 "TASK".to_string()
             } else if e.kind == "class" {
@@ -1289,7 +1297,7 @@ impl Calendar {
                 0.,
                 theme::AMBER,
                 0.55,
-                None,
+                Idle,
             );
             y += 24.;
         }
@@ -1309,7 +1317,7 @@ impl Calendar {
             0.90,
             theme::BORDER,
             0.10,
-            None,
+            Idle,
         );
         let pad_side = side + 16.;
         let inner_sw = sw - 32.;

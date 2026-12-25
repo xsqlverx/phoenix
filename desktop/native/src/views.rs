@@ -125,7 +125,7 @@ pub fn build_shell(
     );
 
     // Subtle divider under chrome bar
-    s.rect(margin, 54., w - margin * 2., 1., 0., theme::BORDER, 0.08, None);
+    s.rect(margin, 54., w - margin * 2., 1., 0., theme::BORDER, 0.08, Idle);
 
     // Left Rail
     let rail_x = margin;
@@ -143,7 +143,7 @@ pub fn build_shell(
         0.86,
         theme::BORDER,
         0.09,
-        None,
+        Idle,
     );
 
     let nav_y0 = rail_y + 12.;
@@ -218,7 +218,7 @@ pub fn build_shell(
         0.,
         theme::BORDER,
         0.07,
-        None,
+        Idle,
     );
     let streak = execution_streak(study, today);
     s.mono_label(
@@ -305,7 +305,7 @@ pub fn build_shell(
             0.,
             theme::BORDER,
             0.07,
-            None,
+            Idle,
         );
         s.mono_label(
             rail_x + 14.,
@@ -524,7 +524,7 @@ pub fn build_command(
             theme::SKY
         },
         if lock_on { 0.48 } else { 0.28 },
-        None,
+        Idle,
     );
 
     let active_entry = cal
@@ -862,7 +862,7 @@ pub fn build_command(
         0.90,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
 
     let curve_pts = momentum_curve(study, today);
@@ -944,7 +944,7 @@ pub fn build_command(
         0.90,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         runway_x + 16.,
@@ -1106,7 +1106,7 @@ pub fn build_command(
         0.90,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         runway_x + 16.,
@@ -1245,7 +1245,7 @@ pub fn build_academics(
         0.90,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         mx + 16.,
@@ -1333,7 +1333,7 @@ pub fn build_academics(
         0.92,
         theme::SKY,
         0.22,
-        None,
+        Idle,
     );
 
     s.mono_label(
@@ -1376,7 +1376,7 @@ pub fn build_academics(
         0.88,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         detail_x + 34.,
@@ -1478,7 +1478,7 @@ pub fn build_academics(
         0.88,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         detail_x + 34.,
@@ -1569,7 +1569,7 @@ pub fn build_briefing(
         0.90,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         mx + 18.,
@@ -1613,7 +1613,7 @@ pub fn build_briefing(
                 theme::BORDER
             },
             if sec.accent { 0.30 } else { 0.09 },
-            None,
+            Idle,
         );
         s.mono_label(
             mx + 28.,
@@ -1656,7 +1656,7 @@ pub fn build_briefing(
         0.90,
         theme::BORDER,
         0.10,
-        None,
+        Idle,
     );
     s.mono_label(
         right_x + 18.,
@@ -1729,7 +1729,7 @@ pub fn build_briefing(
             0.92,
             theme::AMBER,
             0.35,
-            None,
+            Idle,
         );
         s.mono_label(
             right_x + 28.,
