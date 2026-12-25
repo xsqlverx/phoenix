@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 setPadding(48, 96, 48, 96)
             }
             panel.addView(android.widget.TextView(this).apply {
-                text = "Phoenix 0.6.0 closed unexpectedly\n\n$details\n\nThis report stays on your device."
+                text = "Phoenix ${BuildConfig.VERSION_NAME} closed unexpectedly\n\n$details\n\nThis report stays on your device."
                 textSize = 17f
                 setTextIsSelectable(true)
             })
@@ -193,6 +195,11 @@ internal fun Phoenix(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
+                        Image(
+                            painter = painterResource(R.drawable.phoenix_logo),
+                            contentDescription = "Phoenix",
+                            modifier = Modifier.size(18.dp)
+                        )
                         Box(Modifier.size(6.dp).background(dotColor, CircleShape))
                         Text(
                             pillText,

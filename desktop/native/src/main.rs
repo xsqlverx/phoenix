@@ -2,18 +2,22 @@
 #[path = "../../bench.rs"]
 mod bench;
 mod link;
-mod planner;
-mod semester;
 mod materials;
-use planner::{Action, Calendar};
+mod planner;
 mod render;
+mod semester;
 mod store;
+mod telemetry;
+mod theme;
+mod views;
+
+use planner::{Action, Calendar};
 use render::Renderer;
 use std::{cell::RefCell, time::Instant};
 use store::Study;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::{
-    core::{w, Result},
+    core::{w, PCWSTR, Result},
     Win32::{
         Foundation::*,
         Graphics::{
@@ -24,11 +28,18 @@ use windows::{
         UI::{HiDpi::*, Shell::*, WindowsAndMessaging::*},
     },
 };
+
 const TRAY: u32 = WM_APP + 1;
 const SELECT: u32 = WM_APP + 2;
 const QUIT: u32 = WM_APP + 3;
 const CLOCK: u32 = WM_APP + 4;
 const PLAN: u32 = WM_APP + 5;
+
+const TIMER_WAVE: usize = 1;
+const TIMER_SETTLE: usize = 2;
+const TIMER_CLOCK: usize = 3;
+const TIMER_SYNC_POLL: usize = 4;
+const TIMER_LOCK: usize = 5;
 
 struct State {
     renderer: Option<Renderer>,
@@ -50,7 +61,11 @@ struct State {
     icon: HICON,
     bench: bool,
 }
-thread_local! {static STATE:RefCell<Option<State>>=const{RefCell::new(None)};}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
 fn state(f: impl FnOnce(&mut State)) {
     STATE.with(|s| {
         if let Some(data) = s.borrow_mut().as_mut() {
@@ -58,6 +73,7 @@ fn state(f: impl FnOnce(&mut State)) {
         }
     })
 }
+
 impl State {
     fn progress(&self, t: f32) -> f32 {
         if self.motion {
@@ -66,9 +82,11 @@ impl State {
             1.
         }
     }
+
     fn lens(&self, t: f32) -> f32 {
         self.active as f32 + (self.from - self.active as f32) * (1. - self.progress(t)).powi(3)
     }
+
     fn animation(&self) -> f32 {
         if self.motion {
             ((self.start.elapsed().as_secs_f32() - self.calendar.changed) / 0.28).clamp(0., 1.)
@@ -76,22 +94,20 @@ impl State {
             1.
         }
     }
+
     unsafe fn arrange(&mut self, hwnd: HWND) {
         let mut r = RECT::default();
-        if self.active <= 1 && GetClientRect(hwnd, &mut r).is_ok() {
+        if GetClientRect(hwnd, &mut r).is_ok() && r.right > 0 && r.bottom > 0 {
             let scale = 96. / GetDpiForWindow(hwnd) as f32;
-            let (w,h)=(r.right as f32 * scale, r.bottom as f32 * scale);
-            if self.active == 0 {
-                self.calendar.home(w,h,&self.data);
-            } else {
-                self.calendar.layout(w,h,&self.data);
-            }
+            let (w, h) = (r.right as f32 * scale, r.bottom as f32 * scale);
+            self.calendar.render_tab(self.active, w, h, &self.data);
             if let Some(renderer) = &self.renderer {
                 renderer.clear_labels();
             }
             self.relayout = false;
         }
     }
+
     unsafe fn paint(&mut self, hwnd: HWND) -> Result<()> {
         if self.relayout || self.renderer.is_none() {
             self.arrange(hwnd);
@@ -107,25 +123,22 @@ impl State {
                 r.right as u32,
                 r.bottom as u32,
                 GetDpiForWindow(hwnd) as f32,
-                &self.data,
                 None,
             )?);
         }
         let t = self.start.elapsed().as_secs_f32();
         let age = t - self.last_input;
-        // Ease to rest after eight seconds. Bound the first step on restore.
         let rate = ((10. - age) * 0.5).clamp(0., 1.);
         if self.motion {
             self.phase += (t - self.last_draw).min(0.08) * rate;
         }
         self.last_draw = t;
         if age >= 10. && !self.settled {
-            let _ = KillTimer(Some(hwnd), 1);
+            let _ = KillTimer(Some(hwnd), TIMER_WAVE);
             self.settled = true;
         }
         self.renderer.as_ref().unwrap().draw(
             self.phase,
-            self.active,
             self.lens(t),
             self.progress(t),
             &self.calendar,
@@ -151,6 +164,7 @@ impl State {
         Ok(())
     }
 }
+
 unsafe fn notify(hwnd: HWND, mode: NOTIFY_ICON_MESSAGE) -> bool {
     let mut data = NOTIFYICONDATAW {
         cbSize: std::mem::size_of::<NOTIFYICONDATAW>() as u32,
@@ -170,28 +184,48 @@ unsafe fn notify(hwnd: HWND, mode: NOTIFY_ICON_MESSAGE) -> bool {
     }
     Shell_NotifyIconW(mode, &data).as_bool()
 }
+
 unsafe fn wake(hwnd: HWND) {
     state(|s| {
         s.last_input = s.start.elapsed().as_secs_f32();
         if s.settled && s.motion {
             s.settled = false;
-            SetTimer(Some(hwnd), 1, 33, None);
+            SetTimer(Some(hwnd), TIMER_WAVE, 33, None);
         }
     });
 }
+
+unsafe fn sync_timers(hwnd: HWND) {
+    let visible = IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool();
+    state(|s| {
+        if visible && s.active == 3 {
+            SetTimer(Some(hwnd), TIMER_SYNC_POLL, 1500, None);
+        } else {
+            let _ = KillTimer(Some(hwnd), TIMER_SYNC_POLL);
+        }
+        if visible && s.calendar.is_timer_ticking() {
+            SetTimer(Some(hwnd), TIMER_LOCK, 1000, None);
+        } else {
+            let _ = KillTimer(Some(hwnd), TIMER_LOCK);
+        }
+    });
+}
+
 unsafe fn schedule(hwnd: HWND) {
-    let _ = KillTimer(Some(hwnd), 3);
-    let _ = KillTimer(Some(hwnd), 1);
+    let _ = KillTimer(Some(hwnd), TIMER_CLOCK);
+    let _ = KillTimer(Some(hwnd), TIMER_WAVE);
+    let _ = KillTimer(Some(hwnd), TIMER_SYNC_POLL);
+    let _ = KillTimer(Some(hwnd), TIMER_LOCK);
     if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
         state(|s| {
             s.settled = false;
             s.last_input = s.start.elapsed().as_secs_f32();
             let until_minute = 60000 - (chrono::Local::now().timestamp_millis() % 60000) as u32;
-            SetTimer(Some(hwnd), 3, until_minute + 15, None);
+            SetTimer(Some(hwnd), TIMER_CLOCK, until_minute + 15, None);
             if s.motion {
                 SetTimer(
                     Some(hwnd),
-                    1,
+                    TIMER_WAVE,
                     if s.start.elapsed().as_secs_f32() - s.changed < 0.42 {
                         16
                     } else {
@@ -201,14 +235,20 @@ unsafe fn schedule(hwnd: HWND) {
                 );
             }
         });
+        sync_timers(hwnd);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
+
 unsafe fn interact(hwnd: HWND, action: Action) {
     if action == Action::None {
         return;
     }
     wake(hwnd);
+    if let Action::Tab(tab) = action {
+        let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
+        return;
+    }
     let mut copy = None;
     if matches!(action, Action::Export | Action::Import | Action::Rotate) {
         state(|s| {
@@ -237,41 +277,46 @@ unsafe fn interact(hwnd: HWND, action: Action) {
             if s.modal || s.bench {
                 return;
             }
-            if s.active == 0 && matches!(action, Action::Edit(_) | Action::Add) {
+            if matches!(
+                action,
+                Action::Edit(_) | Action::Add | Action::CoursePage(_) | Action::DateJump(_)
+            ) && s.active != 1
+            {
+                let t = s.start.elapsed().as_secs_f32();
+                s.from = s.lens(t);
+                s.changed = t;
                 s.active = 1;
-                s.from = 1.;
                 s.calendar.reset();
-                s.calendar.select(chrono::Local::now().date_naive());
-                if let Action::Edit(i) = action {
-                    if let Some(day) = s.data.agenda.entries.get(i).and_then(|e| e.date.parse().ok()) {
-                        s.calendar.select(day);
-                    }
-                }
+            } else if matches!(action, Action::FocusCapture) && s.active != 0 {
+                let t = s.start.elapsed().as_secs_f32();
+                s.from = s.lens(t);
+                s.changed = t;
+                s.active = 0;
+            } else if matches!(action, Action::SelectCourse(_)) && s.active != 2 {
+                let t = s.start.elapsed().as_secs_f32();
+                s.from = s.lens(t);
+                s.changed = t;
+                s.active = 2;
+                s.calendar.refresh_pdfs();
             }
             if let Err(e) = s.calendar.act(action, &mut s.data) {
                 s.calendar.feedback(e);
             }
             s.motion = s.system_motion && s.data.motion;
-            if matches!(action, Action::Done(_) | Action::Save) {
-                s.renderer = None;
-            }
             s.relayout = true;
             s.calendar.changed = s.start.elapsed().as_secs_f32();
             if s.motion {
-                SetTimer(Some(hwnd), 1, 16, None);
-                SetTimer(Some(hwnd), 2, 300, None);
+                SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
+                SetTimer(Some(hwnd), TIMER_SETTLE, 300, None);
             } else {
-                let _ = KillTimer(Some(hwnd), 1);
-            }
-            if s.calendar.settings {
-                SetTimer(Some(hwnd), 4, 1500, None);
-            } else {
-                let _ = KillTimer(Some(hwnd), 4);
+                let _ = KillTimer(Some(hwnd), TIMER_WAVE);
             }
         });
+        sync_timers(hwnd);
     }
     let _ = InvalidateRect(Some(hwnd), None, false);
 }
+
 unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_GETMINMAXINFO => {
@@ -294,54 +339,75 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             );
         }
         WM_SIZE | WM_SHOWWINDOW => {
-            state(|s| s.renderer = None);
+            state(|s| {
+                s.renderer = None;
+                s.relayout = true;
+            });
             let _ = PostMessageW(Some(hwnd), CLOCK, WPARAM(0), LPARAM(0));
         }
         CLOCK => schedule(hwnd),
-        WM_TIMER => {
-            if wp.0 == 4 {
+        WM_TIMER => match wp.0 {
+            TIMER_SYNC_POLL => {
                 state(|s| {
-                    if s.active == 1
-                        && s.calendar.settings
+                    if s.active == 3
                         && IsWindowVisible(hwnd).as_bool()
                         && !IsIconic(hwnd).as_bool()
                     {
                         s.relayout = true;
                         let _ = InvalidateRect(Some(hwnd), None, false);
                     } else {
-                        let _ = KillTimer(Some(hwnd), 4);
+                        let _ = KillTimer(Some(hwnd), TIMER_SYNC_POLL);
                     }
                 });
-            } else if wp.0 == 3 {
-                // Refresh date and time once per minute without restarting motion.
-                state(|s| s.renderer = None);
-                SetTimer(Some(hwnd), 3, 60000, None);
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            } else if wp.0 == 2 {
-                let _ = KillTimer(Some(hwnd), 2);
-                schedule(hwnd);
-            } else if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
+            }
+            TIMER_LOCK => {
+                state(|s| {
+                    if s.calendar.is_timer_ticking()
+                        && IsWindowVisible(hwnd).as_bool()
+                        && !IsIconic(hwnd).as_bool()
+                    {
+                        s.relayout = true;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    } else {
+                        let _ = KillTimer(Some(hwnd), TIMER_LOCK);
+                    }
+                });
+            }
+            TIMER_CLOCK => {
+                state(|s| {
+                    s.relayout = true;
+                    s.renderer = None;
+                });
+                SetTimer(Some(hwnd), TIMER_CLOCK, 60000, None);
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
-        }
+            TIMER_SETTLE => {
+                let _ = KillTimer(Some(hwnd), TIMER_SETTLE);
+                schedule(hwnd);
+            }
+            _ => {
+                if IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            }
+        },
         WM_PRINTCLIENT if wp.0 != 0 => {
-            // WM_PRINTCLIENT can be requested even without DWM presentation.
-            // Replay the same scene into the caller's DC, leaving the live target intact.
             let mut r = RECT::default();
             if GetClientRect(hwnd, &mut r).is_ok() && r.right > 0 && r.bottom > 0 {
                 state(|s| {
+                    if s.relayout {
+                        s.arrange(hwnd);
+                    }
                     if let Ok(scene) = Renderer::new(
                         hwnd,
                         r.right as u32,
                         r.bottom as u32,
                         GetDpiForWindow(hwnd) as f32,
-                        &s.data,
                         Some(windows::Win32::Graphics::Gdi::HDC(wp.0 as _)),
                     ) {
                         let t = s.start.elapsed().as_secs_f32();
                         let _ = scene.draw(
                             s.phase,
-                            s.active,
                             s.lens(t),
                             s.progress(t),
                             &s.calendar,
@@ -372,6 +438,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         link::MESSAGE => state(|s| {
             if link::accept(&mut s.data, s.modal) {
                 s.calendar.synced();
+                s.calendar.refresh_pdfs();
                 s.renderer = None;
                 s.relayout = true;
                 let _ = InvalidateRect(Some(hwnd), None, false);
@@ -392,79 +459,87 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_CHAR => {
             state(|s| {
-                if s.active == 1 && s.calendar.editing() && !s.bench {
-                    s.calendar.character(wp.0 as u16);
-                    s.relayout = true;
-                    let _ = InvalidateRect(Some(hwnd), None, false);
+                if !s.bench {
+                    if s.active == 1 && s.calendar.editing() {
+                        s.calendar.character(wp.0 as u16);
+                        s.relayout = true;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    } else if s.active == 0 && s.calendar.capture_active {
+                        s.calendar.capture_character(wp.0 as u16);
+                        s.relayout = true;
+                        let _ = InvalidateRect(Some(hwnd), None, false);
+                    }
                 }
             });
         }
         WM_LBUTTONUP => {
             wake(hwnd);
-            let mut r = RECT::default();
-            let _ = GetClientRect(hwnd, &mut r);
             let scale = 96. / GetDpiForWindow(hwnd) as f32;
             let (x, y) = (
                 lp.0 as i16 as f32 * scale,
                 (lp.0 >> 16) as i16 as f32 * scale,
             );
-            let (w, h) = (r.right as f32 * scale, r.bottom as f32 * scale);
-            let right = w * 0.935;
-            let mut active = 0;
             let mut hit = Action::None;
+            let mut deactivated = false;
             state(|s| {
-                active = s.active;
-                if active <= 1 && !s.relayout {
+                if !s.relayout {
                     hit = s.calendar.scene.hit(x, y);
                 }
-            });
-            if (right - 291.0..=right - 215.).contains(&x) && (25.0..=59.).contains(&y) {
-                if active != 1 {
-                    let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(1), LPARAM(0));
+                if s.calendar.capture_active && hit != Action::FocusCapture && hit != Action::SubmitCapture {
+                    s.calendar.capture_active = false;
+                    s.relayout = true;
+                    deactivated = true;
                 }
-                let _ = PostMessageW(Some(hwnd), WM_APP + 7, WPARAM(0), LPARAM(0));
-            } else if ((right - 203.0..=right - 115.).contains(&x) && (25.0..=59.).contains(&y))
-                || (active > 1
-                    && (right - 308.0..=right).contains(&x)
-                    && (h * 0.54..=h * 0.54 + 130.).contains(&y))
-            {
-                let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
-            } else if (w / 2. - 176.0..w / 2. + 176.).contains(&x)
-                && (34.0..=92.).contains(&(h - y))
-            {
-                let _ = PostMessageW(
-                    Some(hwnd),
-                    SELECT,
-                    WPARAM(((x - w / 2. + 176.) / 88.) as usize),
-                    LPARAM(0),
-                );
-            } else {
+            });
+            if hit != Action::None {
                 interact(hwnd, hit);
+            } else if deactivated {
+                let _ = InvalidateRect(Some(hwnd), None, false);
             }
         }
-        id if id == WM_APP + 7 => interact(hwnd, Action::Settings),
         WM_KEYDOWN => {
             wake(hwnd);
             let mut editing = false;
-            state(|s| editing = s.active == 1 && s.calendar.editing());
+            let mut capturing = false;
+            let mut active = 0usize;
+            let mut lock_on = false;
+            state(|s| {
+                editing = s.active == 1 && s.calendar.editing();
+                capturing = s.active == 0 && s.calendar.capture_active;
+                active = s.active;
+                lock_on = s.calendar.lock_running;
+            });
             if wp.0 == 27 {
                 interact(hwnd, Action::Cancel);
             } else if editing {
                 if wp.0 == 13 {
                     interact(hwnd, Action::Save);
                 }
+            } else if capturing {
+                if wp.0 == 13 {
+                    interact(hwnd, Action::SubmitCapture);
+                }
+            } else if wp.0 == 32 && active == 0 {
+                interact(
+                    hwnd,
+                    if lock_on {
+                        Action::ToggleLockPause
+                    } else {
+                        Action::StartLock
+                    },
+                );
+            } else if wp.0 == 191 || wp.0 == 78 {
+                interact(hwnd, Action::FocusCapture);
             } else if wp.0 == 80 || wp.0 == 13 {
                 let _ = PostMessageW(Some(hwnd), PLAN, WPARAM(0), LPARAM(0));
             } else {
-                state(|s| {
-                    let tab = match wp.0 {
-                        49..=52 => wp.0 - 49,
-                        37 => (s.active + 3) % 4,
-                        39 | 9 => (s.active + 1) % 4,
-                        _ => return,
-                    };
-                    let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
-                });
+                let tab = match wp.0 {
+                    49..=52 => wp.0 - 49,
+                    37 => (active + 3) % 4,
+                    39 | 9 => (active + 1) % 4,
+                    _ => return LRESULT(0),
+                };
+                let _ = PostMessageW(Some(hwnd), SELECT, WPARAM(tab), LPARAM(0));
             }
         }
         SELECT if wp.0 < 4 => {
@@ -476,14 +551,18 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     s.calendar.reset();
                 }
                 s.active = wp.0;
+                if matches!(wp.0, 0 | 2) {
+                    s.calendar.refresh_pdfs();
+                }
                 s.relayout = true;
                 s.changed = t;
                 if s.motion {
-                    SetTimer(Some(hwnd), 1, 16, None);
-                    SetTimer(Some(hwnd), 2, 440, None);
+                    SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
+                    SetTimer(Some(hwnd), TIMER_SETTLE, 440, None);
                 }
-                let _ = InvalidateRect(Some(hwnd), None, false);
             });
+            sync_timers(hwnd);
+            let _ = InvalidateRect(Some(hwnd), None, false);
         }
         WM_CLOSE => {
             state(|s| s.calendar.hide_code());
@@ -506,7 +585,6 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             let _ = DestroyWindow(hwnd);
         }
         WM_DESTROY => {
-            // Release Direct2D/DXGI before process teardown, on the owning thread.
             state(|s| s.renderer = None);
             notify(hwnd, NIM_DELETE);
             PostQuitMessage(0);
@@ -515,19 +593,22 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     }
     LRESULT(0)
 }
+
 fn main() -> Result<()> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instance = HINSTANCE(GetModuleHandleW(None)?.0);
-        let icon = CreateIconFromResourceEx(
-            &include_bytes!("../../src-tauri/icons/icon.ico")[22..],
-            true,
-            0x30000,
+        let icon = LoadImageW(
+            Some(instance),
+            PCWSTR(1 as _),
+            IMAGE_ICON,
             32,
             32,
             LR_DEFAULTCOLOR,
         )
+        .map(|h| HICON(h.0))
         .or_else(|_| LoadIconW(None, IDI_APPLICATION))?;
+
         let mut animations = 1i32;
         let _ = SystemParametersInfoW(
             SPI_GETCLIENTAREAANIMATION,
@@ -542,14 +623,14 @@ fn main() -> Result<()> {
         } else {
             let mutex = CreateMutexW(None, false, w!("Local\\PhoenixStudy.v1"))?;
             if GetLastError() == ERROR_ALREADY_EXISTS {
-                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix 0.5.0")) {
+                if let Ok(other) = FindWindowW(w!("PhoenixDesktop"), w!("Phoenix")) {
                     let _ = ShowWindow(other, SW_RESTORE);
                     let _ = SetForegroundWindow(other);
                 } else {
                     MessageBoxW(
                         None,
-                        w!("Another Phoenix version is still running. Right-click its tray icon to quit, then open Phoenix 0.5.0 again. Closing its window only hides it."),
-                        w!("Phoenix 0.5.0"),
+                        w!("Another Phoenix instance is still running. Right-click its tray icon to quit, then open Phoenix again."),
+                        w!("Phoenix"),
                         MB_OK | MB_ICONINFORMATION,
                     );
                 }
@@ -569,6 +650,7 @@ fn main() -> Result<()> {
                 }
             }
         };
+
         STATE.with(|s| {
             *s.borrow_mut() = Some(State {
                 renderer: None,
@@ -591,6 +673,7 @@ fn main() -> Result<()> {
                 bench: bench::enabled(),
             })
         });
+
         let class = w!("PhoenixDesktop");
         let wc = WNDCLASSW {
             lpfnWndProc: Some(handle),
@@ -601,21 +684,27 @@ fn main() -> Result<()> {
             ..Default::default()
         };
         RegisterClassW(&wc);
+
         let dpi = GetDpiForSystem();
+        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let sh = GetSystemMetrics(SM_CYSCREEN);
+        let target_w = ((1100 * dpi / 96) as i32).min((sw - 48).max(780));
+        let target_h = ((690 * dpi / 96) as i32).min((sh - 64).max(625));
         let mut r = RECT {
-            right: (900 * dpi / 96) as i32,
-            bottom: (615 * dpi / 96) as i32,
+            right: target_w,
+            bottom: target_h,
             ..Default::default()
         };
         AdjustWindowRectExForDpi(&mut r, WS_OVERLAPPEDWINDOW, false, WINDOW_EX_STYLE(0), dpi)?;
         let (width, height) = (r.right - r.left, r.bottom - r.top);
+
         let hwnd = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             class,
-            w!("Phoenix 0.5.0"),
+            w!("Phoenix"),
             WS_OVERLAPPEDWINDOW,
-            (GetSystemMetrics(SM_CXSCREEN) - width) / 2,
-            (GetSystemMetrics(SM_CYSCREEN) - height) / 2,
+            ((sw - width) / 2).max(0),
+            ((sh - height) / 2).max(0),
             width,
             height,
             None,
@@ -623,12 +712,14 @@ fn main() -> Result<()> {
             Some(instance),
             None,
         )?;
+
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             (&1i32 as *const i32).cast(),
             4,
         );
+
         if !benchmarking {
             let mut enabled = false;
             state(|s| enabled = s.data.online);
@@ -639,11 +730,13 @@ fn main() -> Result<()> {
         }
         let _ = ShowWindow(hwnd, SW_SHOW);
         schedule(hwnd);
+
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).0 > 0 {
             let _ = TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+
         STATE.with(|s| {
             s.borrow_mut().take();
         });

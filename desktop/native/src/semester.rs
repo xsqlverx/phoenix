@@ -1,5 +1,20 @@
-use phoenix_study::{DataResult, Entry};
+use chrono::Local;
+use phoenix_study::{Agenda, DataResult, Entry};
+
 pub struct Course(pub &'static str, pub &'static str, pub i32, pub i32);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct AttendanceStats {
+    pub attended: i32,
+    pub total: i32,
+    pub duty: i32,
+    pub percent: f64,
+    pub gap: i32,
+    pub safe_hours: i32,
+    pub cia: Option<i32>,
+    pub ese: Option<i32>,
+    pub grade_points: Option<f64>,
+}
 pub const COURSES: [Course; 8] = [
     Course("A205MAT01", "Mathematics for Information Science-2", 3, 40),
     Course("A205PHT02", "Physics for Information Science", 4, 40),
@@ -88,6 +103,66 @@ pub fn projection(rows: &[Entry], index: usize, v: &[String; 6]) -> String {
         format!("SGPA  {count}/7 entered")
     }
 }
+
+pub fn attendance_stats(rows: &[Entry], i: usize) -> Option<AttendanceStats> {
+    let v = fields(record(rows, i));
+    let p = v[1].parse::<i32>().ok()?;
+    let h = v[2].parse::<i32>().ok()?;
+    if h <= 0 || p < 0 || p > h {
+        return None;
+    }
+    let d = v[3].parse::<i32>().unwrap_or(0).clamp(0, p);
+    let cia = v[4].parse::<i32>().ok();
+    let ese = v[5].parse::<i32>().ok();
+    let gp = estimate(i, &v).ok().and_then(|(_, g)| g);
+    let gap = 3 * h - 4 * p;
+    Some(AttendanceStats {
+        attended: p,
+        total: h,
+        duty: d,
+        percent: 100.0 * p as f64 / h as f64,
+        gap,
+        safe_hours: if gap <= 0 { (-gap) / 3 } else { 0 },
+        cia,
+        ese,
+        grade_points: gp,
+    })
+}
+
+pub fn adjust_attendance(
+    agenda: &mut Agenda,
+    i: usize,
+    attended_delta: i32,
+    total_delta: i32,
+) -> DataResult<()> {
+    if i >= COURSES.len() {
+        return Err("Unknown subject.");
+    }
+    let old = record(&agenda.entries, i).cloned();
+    let mut v = fields(old.as_ref());
+    let p = v[1].parse::<i32>().unwrap_or(0) + attended_delta;
+    let h = v[2].parse::<i32>().unwrap_or(0) + total_delta;
+    if p < 0 || h < 0 || p > h {
+        return Err("Invalid attendance count.");
+    }
+    v[1] = p.to_string();
+    v[2] = h.to_string();
+    estimate(i, &v)?;
+
+    let mut row = Entry::new(
+        &v.join("|"),
+        &Local::now().date_naive().to_string(),
+        "00:00",
+    )?;
+    row.id = format!("2050000000000000000000000000000{i}");
+    row.kind = "academic".into();
+    row.subject = COURSES[i].0.into();
+    row.done = true;
+    row.rev = old.as_ref().map_or(1, |e| e.rev + 1);
+    agenda.merge(Agenda { entries: vec![row] })?;
+    Ok(())
+}
+
 #[test]
 fn rules() {
     let mut v = fields(None);
@@ -101,4 +176,10 @@ fn rules() {
     v[3] = "1".into();
     assert!(estimate(0, &v).unwrap().0.contains("75.0%"));
     assert_eq!(COURSES.iter().map(|c| c.2).sum::<i32>(), 22);
+
+    let mut ag = Agenda::default();
+    adjust_attendance(&mut ag, 0, 3, 4).unwrap();
+    adjust_attendance(&mut ag, 0, 0, 1).unwrap();
+    let st = attendance_stats(&ag.entries, 0).unwrap();
+    assert_eq!((st.attended, st.total, st.gap), (3, 5, 3));
 }

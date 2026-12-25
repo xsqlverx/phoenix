@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   native:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/morning-briefing'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

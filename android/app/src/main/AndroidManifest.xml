@@ -7,7 +7,7 @@
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
     </queries>
-    <application android:name=".PhoenixApplication" android:allowBackup="false" android:label="Phoenix" android:theme="@android:style/Theme.Material.NoActionBar">
+    <application android:name=".PhoenixApplication" android:allowBackup="false" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:label="Phoenix" android:theme="@android:style/Theme.Material.NoActionBar">
         <provider android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
             <meta-data android:name="androidx.work.WorkManagerInitializer" tools:node="remove" />

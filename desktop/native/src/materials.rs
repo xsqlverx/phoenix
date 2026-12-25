@@ -157,3 +157,64 @@ impl Library {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LocalPdf {
+    pub code: String,
+    pub name: String,
+    pub path: PathBuf,
+    pub modified: u64,
+}
+
+/// Scans the local `%USERPROFILE%\Documents\Phoenix\<COURSE>` folders for synced PDFs.
+/// Invoked only on user action, startup, or sync rather than on an idle poll timer.
+pub fn scan_pdfs(limit: usize) -> Vec<LocalPdf> {
+    let mut found = Vec::new();
+    let Some(home) = std::env::var_os("USERPROFILE") else {
+        return found;
+    };
+    let root = PathBuf::from(home).join("Documents").join("Phoenix");
+    for course in &COURSES {
+        let dir = root.join(course.0);
+        let Ok(meta) = fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if !meta.is_dir() || meta.file_attributes() & REPARSE != 0 {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+            {
+                continue;
+            }
+            if let Some((_, modified)) = metadata(&path) {
+                found.push(LocalPdf {
+                    code: course.0.to_string(),
+                    name: entry.file_name().to_string_lossy().into_owned(),
+                    path,
+                    modified,
+                });
+            }
+        }
+    }
+    found.sort_by(|a, b| b.modified.cmp(&a.modified).then_with(|| a.name.cmp(&b.name)));
+    found.truncate(limit);
+    found
+}
+
+pub fn root_directory() -> Option<PathBuf> {
+    let mut dir = PathBuf::from(std::env::var_os("USERPROFILE")?).join("Documents");
+    dir.push("Phoenix");
+    fs::create_dir_all(&dir).ok()?;
+    let meta = fs::symlink_metadata(&dir).ok()?;
+    if !meta.is_dir() || meta.file_attributes() & REPARSE != 0 {
+        return None;
+    }
+    Some(dir)
+}

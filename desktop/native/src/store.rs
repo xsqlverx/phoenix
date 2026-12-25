@@ -20,6 +20,50 @@ pub struct Study {
     pub online: bool,
     #[serde(default)]
     pub phone: String,
+    #[serde(default)]
+    pub focus_days: Vec<String>,
+    #[serde(default)]
+    pub focus_minutes_log: std::collections::BTreeMap<String, u32>,
+}
+
+impl Study {
+    pub fn effective_focus_minutes(&self) -> u16 {
+        if self.focus_minutes == 0 {
+            25
+        } else {
+            self.focus_minutes.clamp(5, 180)
+        }
+    }
+
+    pub fn record_focus(&mut self, date: &str, mins: u32) {
+        if !self.focus_days.iter().any(|d| d == date) {
+            self.focus_days.push(date.to_string());
+            if self.focus_days.len() > 120 {
+                let extra = self.focus_days.len() - 120;
+                self.focus_days.drain(0..extra);
+            }
+        }
+        let slot = self.focus_minutes_log.entry(date.to_string()).or_insert(0);
+        *slot = slot.saturating_add(mins.max(1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_study_json_deserializes_with_telemetry_defaults() {
+        let legacy = r#"{"agenda":{"entries":[]},"code":"123456","motion":true,"focus_minutes":0,"online":false,"phone":""}"#;
+        let mut s: Study = serde_json::from_str(legacy).unwrap();
+        assert_eq!(s.effective_focus_minutes(), 25);
+        assert!(s.focus_days.is_empty());
+        assert!(s.focus_minutes_log.is_empty());
+        s.record_focus("2026-12-26", 25);
+        s.record_focus("2026-12-26", 15);
+        assert_eq!(s.focus_days, vec!["2026-12-26".to_string()]);
+        assert_eq!(s.focus_minutes_log.get("2026-12-26"), Some(&40));
+    }
 }
 impl Default for Study {
     fn default() -> Self {
