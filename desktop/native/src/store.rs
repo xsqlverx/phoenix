@@ -48,32 +48,17 @@ impl Study {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn legacy_study_json_deserializes_with_telemetry_defaults() {
-        let legacy = r#"{"agenda":{"entries":[]},"code":"123456","motion":true,"focus_minutes":0,"online":false,"phone":""}"#;
-        let mut s: Study = serde_json::from_str(legacy).unwrap();
-        assert_eq!(s.effective_focus_minutes(), 25);
-        assert!(s.focus_days.is_empty());
-        assert!(s.focus_minutes_log.is_empty());
-        s.record_focus("2026-12-26", 25);
-        s.record_focus("2026-12-26", 15);
-        assert_eq!(s.focus_days, vec!["2026-12-26".to_string()]);
-        assert_eq!(s.focus_minutes_log.get("2026-12-26"), Some(&40));
-    }
-}
 impl Default for Study {
     fn default() -> Self {
         Self {
             agenda: Agenda::default(),
             code: token(),
             motion: true,
-            focus_minutes: 15,
+            focus_minutes: 25,
             online: false,
             phone: String::new(),
+            focus_days: Vec::new(),
+            focus_minutes_log: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -154,5 +139,18 @@ mod tests {
         let encrypted = protect(sample.clone(), true).unwrap();
         assert_ne!(encrypted, sample);
         assert_eq!(protect(encrypted, false).unwrap(), sample);
+    }
+
+    #[test]
+    fn legacy_study_json_deserializes_with_telemetry_defaults() {
+        let legacy = r#"{"agenda":{"entries":[]},"code":"123456","motion":true,"focus_minutes":0,"online":false,"phone":""}"#;
+        let mut s: Study = serde_json::from_str(legacy).unwrap();
+        assert_eq!(s.effective_focus_minutes(), 25);
+        assert!(s.focus_days.is_empty());
+        assert!(s.focus_minutes_log.is_empty());
+        s.record_focus("2026-12-26", 25);
+        s.record_focus("2026-12-26", 15);
+        assert_eq!(s.focus_days, vec!["2026-12-26".to_string()]);
+        assert_eq!(s.focus_minutes_log.get("2026-12-26"), Some(&40));
     }
 }
