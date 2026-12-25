@@ -2,7 +2,7 @@ package dev.kenaz.phoenix
 
 import android.app.DatePickerDialog
 import androidx.compose.animation.*
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -378,7 +378,7 @@ private fun RunwayRow(
                         .border(1.dp, if (e.done) PhoenixPalette.Sky else Color(0x4DEBF0F8), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    AnimatedVisibility(visible = e.done, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+                    androidx.compose.animation.AnimatedVisibility(visible = e.done, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
                         Text("✓", fontSize = 13.sp, color = Color.White)
                     }
                 }
