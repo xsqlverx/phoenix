@@ -34,7 +34,8 @@ pub fn build_shell(
     now: DateTime<Local>,
 ) -> (f32, f32, f32, f32) {
     use Action::*;
-    let margin = (w * 0.020).clamp(18., 28.);
+    // Keep the rail, header and panels together on wide and ultrawide monitors.
+    let margin = (w * 0.018).clamp(16., 24.).max((w - 1200.) * 0.5);
     let top_y = 13.;
     let logo_sz = 28.;
 
@@ -44,24 +45,24 @@ pub fn build_shell(
     // Top bar brand & clock
     s.label_bold(
         margin + 37.,
-        top_y + 1.,
+        top_y - 2.,
         150.,
-        13.5,
+        15.,
         theme::TEXT_PRIMARY,
         "P H O E N I X",
     );
     s.mono_label(
         margin + 37.,
-        top_y + 17.,
+        top_y + 16.,
         240.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         now.format("%a %d %b  ·  %H:%M").to_string().to_uppercase(),
     );
 
     // Top-right status pill + Quick capture trigger
     let right_x = w - margin;
-    let cta_w = 134.;
+    let cta_w = 144.;
     let sync_w = 194.;
     let sync_x = right_x - cta_w - 10. - sync_w;
     let sync_label = if study.online {
@@ -100,7 +101,7 @@ pub fn build_shell(
         top_y + 1.,
         sync_w - 12.,
         28.,
-        10.5,
+        theme::CAPTION,
         sync_color,
         sync_label,
     );
@@ -122,7 +123,7 @@ pub fn build_shell(
         top_y + 1.,
         cta_w,
         28.,
-        11.5,
+        13.,
         theme::AMBER_CREAM,
         if active == 0 {
             "+ Quick Capture"
@@ -259,7 +260,7 @@ pub fn build_shell(
             bottom_y - 36.,
             34.,
             28.,
-            10.5,
+            theme::CAPTION,
             if streak > 0 {
                 theme::AMBER_CREAM
             } else {
@@ -299,7 +300,7 @@ pub fn build_shell(
         rail_x + 41.,
         rail_y + 13.,
         140.,
-        12.5,
+        theme::BODY,
         theme::TEXT_PRIMARY,
         "P H O E N I X",
     );
@@ -375,7 +376,7 @@ pub fn build_shell(
                 rail_x + 45.,
                 ny + 8.,
                 rail_w_expanded - 82.,
-                13.,
+                theme::BODY,
                 theme::TEXT_PRIMARY,
                 *title,
             );
@@ -384,7 +385,7 @@ pub fn build_shell(
                 rail_x + 45.,
                 ny + 8.,
                 rail_w_expanded - 82.,
-                13.,
+                theme::BODY,
                 theme::TEXT_SECONDARY,
                 *title,
             );
@@ -393,7 +394,7 @@ pub fn build_shell(
             rail_x + 45.,
             ny + 10.,
             rail_w_expanded - 66.,
-            10.5,
+            theme::CAPTION,
             if is_on { theme::SKY } else { theme::TEXT_DIM },
             *key,
         );
@@ -415,7 +416,7 @@ pub fn build_shell(
         rail_x + 14.,
         grid_top + 6.,
         rail_w_expanded - 94.,
-        10.,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "28D GRID",
     );
@@ -423,7 +424,7 @@ pub fn build_shell(
         rail_x + 14.,
         grid_top + 6.,
         rail_w_expanded - 28.,
-        10.,
+        theme::CAPTION,
         if streak > 0 {
             theme::AMBER_CREAM
         } else {
@@ -478,7 +479,7 @@ pub fn build_shell(
         rail_x + 14.,
         after_grid,
         rail_w_expanded - 28.,
-        10.,
+        theme::CAPTION,
         theme::TEXT_DIM,
         format!("{active_days}/28 active days"),
     );
@@ -501,7 +502,7 @@ pub fn build_shell(
             rail_x + 14.,
             pdf_top + 6.,
             rail_w_expanded - 84.,
-            10.,
+            theme::CAPTION,
             theme::TEXT_DIM,
             "SYNCED PDFS",
         );
@@ -522,7 +523,7 @@ pub fn build_shell(
             pdf_top + 2.,
             54.,
             21.,
-            10.,
+            theme::CAPTION,
             theme::SKY,
             "Folder",
         );
@@ -534,7 +535,7 @@ pub fn build_shell(
                 py,
                 rail_w_expanded - 28.,
                 40.,
-                11.,
+                theme::CAPTION,
                 theme::TEXT_DIM,
                 "Drop PDFs into Documents\\Phoenix",
             );
@@ -559,7 +560,7 @@ pub fn build_shell(
                     rail_x + 20.,
                     py + 6.,
                     rail_w_expanded - 40.,
-                    10.5,
+                    theme::CAPTION,
                     theme::SKY,
                     short_name(&pdf.name, 22),
                 );
@@ -570,7 +571,7 @@ pub fn build_shell(
 
     s.set_overlay(false);
 
-    let gap = 14.;
+    let gap = theme::PANEL_GAP;
     let mx = rail_x + rail_w_collapsed + gap;
     let mw = (w - mx - margin).max(520.);
     (mx, rail_y, mw, rail_h)
@@ -585,8 +586,8 @@ pub fn build_command(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 14.;
-    let arena_w = (mw * 0.57).clamp(400., 960.);
+    let gap = theme::PANEL_GAP;
+    let arena_w = mw * 0.57;
     let runway_x = mx + arena_w + gap;
     let runway_w = (mw - arena_w - gap).max(260.);
 
@@ -622,7 +623,7 @@ pub fn build_command(
         let typed = if cal.capture_text.is_empty() {
             "│".to_string()
         } else {
-            let max_c = ((arena_w - badge_w - 34.) / 7.5).max(16.) as usize;
+            let max_c = ((arena_w - badge_w - 34.) / 8.6).max(16.) as usize;
             let tail: String = cal
                 .capture_text
                 .chars()
@@ -638,7 +639,7 @@ pub fn build_command(
             mx + 15.,
             my + 13.,
             arena_w - badge_w - 26.,
-            13.5,
+            15.,
             theme::TEXT_PRIMARY,
             typed,
         );
@@ -665,7 +666,7 @@ pub fn build_command(
                 my + 8.,
                 badge_w,
                 30.,
-                10.5,
+                theme::CAPTION,
                 theme::AMBER_CREAM,
                 format!("Save {tag}"),
             );
@@ -674,7 +675,7 @@ pub fn build_command(
                 mx + arena_w - badge_w - 12.,
                 my + 15.,
                 badge_w,
-                10.5,
+                theme::CAPTION,
                 theme::TEXT_DIM,
                 "ENTER / ESC",
             );
@@ -684,7 +685,7 @@ pub fn build_command(
             mx + 15.,
             my + 13.,
             arena_w - 106.,
-            13.,
+            theme::BODY,
             theme::TEXT_DIM,
             "Quick capture: \"it lab 4pm tomorrow\" — Enter",
         );
@@ -692,7 +693,7 @@ pub fn build_command(
             mx + arena_w - 94.,
             my + 15.,
             78.,
-            10.5,
+            theme::CAPTION,
             theme::SKY,
             "[/] TYPE",
         );
@@ -700,8 +701,27 @@ pub fn build_command(
 
     // 2. Hero Priority Block + Live Lock-In Tunnel
     let hero_y = my + cap_h + gap;
-    let hero_h = (mh * 0.36).clamp(215., 268.);
     let lock_on = cal.lock_running;
+    let active_entry = cal
+        .lock_target_id
+        .as_ref()
+        .and_then(|id| {
+            study
+                .agenda
+                .entries
+                .iter()
+                .enumerate()
+                .find(|(_, e)| &e.id == id)
+        })
+        .or_else(|| hero_idx.map(|i| (i, &study.agenda.entries[i])));
+
+    let hero_h = if lock_on {
+        196.
+    } else if active_entry.is_some() {
+        216.
+    } else {
+        168.
+    };
     s.card(
         mx,
         hero_y,
@@ -719,19 +739,6 @@ pub fn build_command(
         Idle,
     );
 
-    let active_entry = cal
-        .lock_target_id
-        .as_ref()
-        .and_then(|id| {
-            study
-                .agenda
-                .entries
-                .iter()
-                .enumerate()
-                .find(|(_, e)| &e.id == id)
-        })
-        .or_else(|| hero_idx.map(|i| (i, &study.agenda.entries[i])));
-
     let eyebrow = if lock_on {
         if cal.lock_paused {
             "LOCK-IN PAUSED"
@@ -747,7 +754,7 @@ pub fn build_command(
         mx + 18.,
         hero_y + 15.,
         arena_w * 0.55,
-        10.5,
+        theme::CAPTION,
         if lock_on {
             theme::AMBER
         } else {
@@ -761,7 +768,7 @@ pub fn build_command(
             mx + 18.,
             hero_y + 15.,
             arena_w - 36.,
-            10.5,
+            theme::CAPTION,
             theme::AMBER_CREAM,
             format!("{gap_mins}m WINDOW"),
         );
@@ -777,9 +784,9 @@ pub fn build_command(
             mx + 18.,
             hero_y + 15.,
             arena_w - 36.,
-            10.5,
+            theme::CAPTION,
             theme::TEXT_SECONDARY,
-            meta,
+            short_name(&meta, 22),
         );
     }
 
@@ -794,7 +801,7 @@ pub fn build_command(
             mx + 18.,
             hero_y + 38.,
             arena_w - 36.,
-            15.5,
+            17.,
             theme::TEXT_PRIMARY,
             title_str,
         );
@@ -849,7 +856,7 @@ pub fn build_command(
             btn_y,
             finish_w,
             34.,
-            12.5,
+            theme::BODY,
             theme::BG,
             "✓ Complete & Log",
         );
@@ -874,10 +881,10 @@ pub fn build_command(
     } else if let Some((h_idx, e)) = active_entry {
         s.wrapped(
             mx + 18.,
-            hero_y + 38.,
+            hero_y + 32.,
             arena_w - 36.,
-            52.,
-            19.5,
+            60.,
+            theme::HEADING,
             theme::TEXT_PRIMARY,
             &e.title,
         );
@@ -899,7 +906,7 @@ pub fn build_command(
                 mx + 18.,
                 hero_y + 96.,
                 arena_w * 0.44,
-                11.5,
+                13.,
                 theme::TEXT_SECONDARY,
                 due_str,
             );
@@ -921,7 +928,7 @@ pub fn build_command(
                 hero_y + 92.,
                 pw - 12.,
                 24.,
-                10.5,
+                theme::CAPTION,
                 theme::SKY,
                 format!("PDF: {} ↗", short_name(&pdf.name, 16)),
             );
@@ -930,7 +937,7 @@ pub fn build_command(
                 mx + 18.,
                 hero_y + 96.,
                 arena_w - 36.,
-                11.5,
+                13.,
                 theme::TEXT_SECONDARY,
                 due_str,
             );
@@ -966,7 +973,7 @@ pub fn build_command(
                 chip_y,
                 cw,
                 24.,
-                11.,
+                theme::CAPTION,
                 if selected {
                     theme::AMBER_CREAM
                 } else {
@@ -1010,18 +1017,18 @@ pub fn build_command(
     } else {
         s.label_bold(
             mx + 18.,
-            hero_y + 42.,
+            hero_y + 34.,
             arena_w - 36.,
-            20.,
+            theme::HEADING,
             theme::TEXT_PRIMARY,
             "Everything urgent is clear",
         );
         s.wrapped(
             mx + 18.,
-            hero_y + 76.,
+            hero_y + 68.,
             arena_w - 36.,
             46.,
-            13.,
+            theme::BODY,
             theme::TEXT_SECONDARY,
             "Capture a session above or launch an untethered deep focus sprint.",
         );
@@ -1040,7 +1047,13 @@ pub fn build_command(
 
     // 3. 7-Day Execution Trajectory Curve Card
     let traj_y = hero_y + hero_h + gap;
-    let traj_h = (my + mh - traj_y).max(185.);
+    let curve_pts = momentum_curve(study, today);
+    let chart_limit = if curve_pts.iter().any(|d| d.score > 0.) {
+        300.
+    } else {
+        232.
+    };
+    let traj_h = (my + mh - traj_y).min(chart_limit);
     s.card(
         mx,
         traj_y,
@@ -1054,7 +1067,6 @@ pub fn build_command(
         Idle,
     );
 
-    let curve_pts = momentum_curve(study, today);
     let today_pct = curve_pts
         .last()
         .map(|d| (d.score * 100.).round() as i32)
@@ -1063,7 +1075,7 @@ pub fn build_command(
         mx + 18.,
         traj_y + 15.,
         arena_w * 0.68,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "7-DAY EXECUTION TRAJECTORY",
     );
@@ -1071,7 +1083,7 @@ pub fn build_command(
         mx + 18.,
         traj_y + 15.,
         arena_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::SKY,
         format!("TODAY {today_pct}%"),
     );
@@ -1099,7 +1111,7 @@ pub fn build_command(
             graph_y + graph_h - 16.,
             20.,
             16.,
-            10.5,
+            theme::CAPTION,
             if is_today {
                 theme::AMBER_CREAM
             } else {
@@ -1112,16 +1124,36 @@ pub fn build_command(
     let insight = cockpit_insight(study, now);
     s.wrapped(
         mx + 18.,
-        traj_y + traj_h - 46.,
+        traj_y + traj_h - 50.,
         arena_w - 36.,
-        36.,
-        12.5,
+        42.,
+        theme::BODY,
         theme::AMBER_CREAM,
         insight,
     );
 
     // 4. Right Runway: Upcoming Today + S2 Attendance Watch
-    let up_h = (mh * 0.46).clamp(210., 360.);
+    let today_iso = today.to_string();
+    let mut list_indices = ordered;
+    for (idx, e) in study.agenda.entries.iter().enumerate() {
+        if e.date == today_iso
+            && e.done
+            && !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday")
+            && !list_indices.contains(&idx)
+        {
+            list_indices.push(idx);
+        }
+    }
+
+    // Size the queue in complete rows and leave room for attendance below it.
+    let queue_step = 52.;
+    let queue_capacity = ((mh * 0.50 - 52.) / queue_step).floor().max(1.) as usize;
+    let visible = list_indices.len().min(queue_capacity);
+    let up_h = if visible == 0 {
+        98.
+    } else {
+        52. + visible as f32 * queue_step
+    };
     s.card(
         runway_x,
         my,
@@ -1138,7 +1170,7 @@ pub fn build_command(
         runway_x + 16.,
         my + 15.,
         runway_w - 94.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "UPCOMING TODAY",
     );
@@ -1159,45 +1191,30 @@ pub fn build_command(
         my + 11.,
         64.,
         24.,
-        10.5,
+        theme::CAPTION,
         theme::SKY,
         "Timeline",
     );
-
-    let today_iso = today.to_string();
-    let mut list_indices: Vec<usize> = ordered.clone();
-    for (idx, e) in study.agenda.entries.iter().enumerate() {
-        if e.date == today_iso
-            && e.done
-            && !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday")
-            && !list_indices.contains(&idx)
-        {
-            list_indices.push(idx);
-        }
-    }
 
     let mut uy = my + 44.;
     if list_indices.is_empty() {
         s.wrapped(
             runway_x + 16.,
-            uy + 10.,
+            uy,
             runway_w - 32.,
             48.,
-            13.,
+            theme::BODY,
             theme::TEXT_DIM,
             "No pending blocks yet. Capture a task or open Day Timeline.",
         );
     } else {
-        for idx in list_indices {
-            if uy + 44. > my + up_h - 12. {
-                break;
-            }
+        for idx in list_indices.into_iter().take(visible) {
             let e = &study.agenda.entries[idx];
             s.card(
                 runway_x + 14.,
                 uy,
                 runway_w - 28.,
-                42.,
+                46.,
                 10.,
                 theme::SURFACE,
                 if e.done { 0.45 } else { 0.84 },
@@ -1218,13 +1235,13 @@ pub fn build_command(
                 runway_x + 24.,
                 uy + 5.,
                 runway_w - 76.,
-                12.5,
+                theme::BODY,
                 if e.done {
                     theme::TEXT_DIM
                 } else {
                     theme::TEXT_PRIMARY
                 },
-                short_name(&e.title, 34),
+                &e.title,
             );
             let sub = format!(
                 "{}{}",
@@ -1241,15 +1258,15 @@ pub fn build_command(
             );
             s.mono_label(
                 runway_x + 24.,
-                uy + 22.,
+                uy + 24.,
                 runway_w - 76.,
-                10.,
+                theme::CAPTION,
                 theme::TEXT_DIM,
                 sub,
             );
             s.card(
                 runway_x + runway_w - 46.,
-                uy + 9.,
+                uy + 11.,
                 24.,
                 24.,
                 12.,
@@ -1265,10 +1282,10 @@ pub fn build_command(
             );
             s.bold_center(
                 runway_x + runway_w - 46.,
-                uy + 9.,
+                uy + 11.,
                 24.,
                 24.,
-                11.5,
+                13.,
                 if e.done {
                     theme::BG
                 } else {
@@ -1276,13 +1293,16 @@ pub fn build_command(
                 },
                 if e.done { "✓" } else { "" },
             );
-            uy += 48.;
+            uy += queue_step;
         }
     }
 
     // 5. Right Runway Bottom: S2 Attendance Watch
     let s2_y = my + up_h + gap;
-    let s2_h = (my + mh - s2_y).max(200.);
+    let course_step = 46.;
+    let course_capacity = ((my + mh - s2_y - 52.) / course_step).floor() as usize;
+    let course_count = course_capacity.min(COURSES.len());
+    let s2_h = 52. + course_count as f32 * course_step;
     s.card(
         runway_x,
         s2_y,
@@ -1299,7 +1319,7 @@ pub fn build_command(
         runway_x + 16.,
         s2_y + 15.,
         runway_w - 88.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "S2 ATTENDANCE WATCH",
     );
@@ -1320,7 +1340,7 @@ pub fn build_command(
         s2_y + 11.,
         58.,
         24.,
-        10.5,
+        theme::CAPTION,
         theme::SKY,
         "All S2",
     );
@@ -1341,10 +1361,7 @@ pub fn build_command(
     ranked_s2.sort_by_key(|r| (r.0, r.1));
 
     let mut sy = s2_y + 44.;
-    for (_, idx, st) in ranked_s2 {
-        if sy + 41. > s2_y + s2_h - 10. {
-            break;
-        }
+    for (_, idx, st) in ranked_s2.into_iter().take(course_count) {
         let c = &COURSES[idx];
         s.card(
             runway_x + 14.,
@@ -1361,10 +1378,10 @@ pub fn build_command(
         s.label(
             runway_x + 24.,
             sy + 6.,
-            runway_w - 114.,
-            12.,
+            runway_w - if st.is_some() { 144. } else { 100. },
+            14.,
             theme::TEXT_PRIMARY,
-            short_name(c.1, 26),
+            c.1,
         );
 
         let (pct_str, bar_color, ratio) = match st {
@@ -1389,7 +1406,7 @@ pub fn build_command(
             runway_x + 24.,
             sy + 7.,
             runway_w - 48.,
-            10.5,
+            theme::CAPTION,
             bar_color,
             pct_str,
         );
@@ -1402,7 +1419,7 @@ pub fn build_command(
             color: bar_color,
             track_color: theme::BORDER,
         });
-        sy += 45.;
+        sy += course_step;
     }
 }
 
@@ -1414,8 +1431,9 @@ pub fn build_academics(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 14.;
-    let list_w = (mw * 0.35).clamp(240., 460.);
+    let gap = theme::PANEL_GAP;
+    let mh = mh.min(514.);
+    let list_w = mw * 0.35;
     let detail_x = mx + list_w + gap;
     let detail_w = (mw - list_w - gap).max(320.);
 
@@ -1438,7 +1456,7 @@ pub fn build_academics(
         mx + 16.,
         my + 15.,
         list_w - 32.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "AISAT · CSE 2026 / S2",
     );
@@ -1472,15 +1490,15 @@ pub fn build_academics(
             mx + 22.,
             cy + (row_h * 0.14).max(6.),
             list_w - 92.,
-            12.5,
+            theme::BODY,
             theme::TEXT_PRIMARY,
-            short_name(course.1, 26),
+            course.1,
         );
         s.mono_label(
             mx + 22.,
             cy + (row_h * 0.52).max(22.),
             list_w - 92.,
-            10.,
+            theme::CAPTION,
             theme::TEXT_DIM,
             format!("{} · {}cr", course.0, course.2.max(1)),
         );
@@ -1497,7 +1515,7 @@ pub fn build_academics(
             ),
             None => ("—".to_string(), theme::TEXT_DIM),
         };
-        s.mono_right(mx + 22., cy + (row_h * 0.28).max(11.), list_w - 44., 12., col, badge);
+        s.mono_right(mx + 22., cy + (row_h * 0.28).max(11.), list_w - 44., 13., col, badge);
         cy += row_h + 6.;
     }
 
@@ -1527,31 +1545,31 @@ pub fn build_academics(
         detail_x + 20.,
         my + 16.,
         detail_w - 40.,
-        11.,
+        theme::CAPTION,
         theme::SKY,
         format!("{}  ·  {} CREDITS  ·  CIA / {}", course.0, course.2.max(1), course.3),
     );
     s.wrapped(
         detail_x + 20.,
-        my + 38.,
+        my + 34.,
         detail_w - 40.,
-        50.,
-        19.5,
+        60.,
+        theme::HEADING,
         theme::TEXT_PRIMARY,
         course.1,
     );
     if !v[0].is_empty() {
         s.mono_label(
             detail_x + 20.,
-            my + 92.,
+            my + 96.,
             detail_w - 40.,
-            11.,
+            theme::CAPTION,
             theme::AMBER_CREAM,
             format!("FACULTY: {}", v[0]),
         );
     }
 
-    let att_y = my + 120.;
+    let att_y = my + if v[0].is_empty() { 100. } else { 120. };
     s.card(
         detail_x + 20.,
         att_y,
@@ -1568,7 +1586,7 @@ pub fn build_academics(
         detail_x + 34.,
         att_y + 13.,
         detail_w - 68.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "ATTENDANCE STATUS (75% THRESHOLD)",
     );
@@ -1606,7 +1624,7 @@ pub fn build_academics(
         detail_x + 34.,
         att_y + 66.,
         detail_w - 68.,
-        11.5,
+        13.,
         theme::TEXT_SECONDARY,
         counts_line,
     );
@@ -1657,7 +1675,7 @@ pub fn build_academics(
         detail_x + 34.,
         marks_y + 13.,
         detail_w - 68.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "MARKS & PROJECTED GRADE",
     );
@@ -1668,7 +1686,7 @@ pub fn build_academics(
         detail_x + 34.,
         marks_y + 38.,
         detail_w - 68.,
-        14.5,
+        15.,
         theme::AMBER_CREAM,
         format!(
             "CIA {cia_txt}/{}   ·   ESE {ese_txt}/{}   ·   GP {gp_txt}",
@@ -1680,7 +1698,7 @@ pub fn build_academics(
         detail_x + 34.,
         marks_y + 68.,
         detail_w - 68.,
-        12.,
+        13.,
         theme::SKY,
         sgpa_str,
     );
@@ -1711,7 +1729,7 @@ pub fn build_academics(
             detail_x + 20.,
             my + mh - 30.,
             detail_w - 40.,
-            11.,
+            theme::CAPTION,
             theme::AMBER_CREAM,
             &cal.note,
         );
@@ -1727,14 +1745,18 @@ pub fn build_briefing(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 14.;
-    let left_w = (mw * 0.58).clamp(360., 920.);
+    let gap = theme::PANEL_GAP;
+    let left_w = mw * 0.58;
     let right_x = mx + left_w + gap;
     let right_w = (mw - left_w - gap).max(260.);
 
     s.lane = 1;
 
     // Left: Daily Briefing
+    let sections = briefing_sections(study, now, study.effective_focus_minutes());
+    let section_height = |lines: usize| (40. + lines as f32 * 22.).min(172.);
+    let briefing = s.tiles.len();
+    let sync_h = if cal.note.is_empty() { 322. } else { 346. };
     s.card(
         mx,
         my,
@@ -1751,7 +1773,7 @@ pub fn build_briefing(
         mx + 18.,
         my + 16.,
         left_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::AMBER,
         "DAILY BRIEFING",
     );
@@ -1759,16 +1781,15 @@ pub fn build_briefing(
         mx + 18.,
         my + 36.,
         left_w - 36.,
-        20.,
+        theme::HEADING,
         theme::TEXT_PRIMARY,
         now.format("%A, %B %d").to_string(),
     );
 
-    let sections = briefing_sections(study, now, study.effective_focus_minutes());
     let mut by = my + 76.;
     for sec in sections {
-        let card_h = (38. + sec.lines.len() as f32 * 22.).min(168.);
-        if by + card_h > my + mh - 14. {
+        let card_h = section_height(sec.lines.len()).min(my + mh - 14. - by);
+        if card_h < section_height(1) {
             break;
         }
         s.card(
@@ -1795,7 +1816,7 @@ pub fn build_briefing(
             mx + 28.,
             by + 11.,
             left_w - 56.,
-            10.5,
+            theme::CAPTION,
             if sec.accent {
                 theme::SKY
             } else {
@@ -1812,21 +1833,23 @@ pub fn build_briefing(
                 mx + 28.,
                 ly,
                 left_w - 56.,
-                13.,
+                theme::BODY,
                 theme::TEXT_PRIMARY,
-                short_name(&line, 74),
+                line,
             );
             ly += 22.;
         }
         by += card_h + 10.;
     }
 
+    s.fit_panel(briefing, 16.);
+
     // Right: Snapshot & Quick Sync Control
     s.card(
         right_x,
         my,
         right_w,
-        mh,
+        sync_h,
         16.,
         theme::GLASS,
         0.90,
@@ -1838,7 +1861,7 @@ pub fn build_briefing(
         right_x + 18.,
         my + 16.,
         right_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "SYNC OVERVIEW",
     );
@@ -1846,7 +1869,7 @@ pub fn build_briefing(
         right_x + 18.,
         my + 41.,
         right_w - 36.,
-        12.,
+        13.,
         if study.online {
             theme::SKY
         } else {
@@ -1858,7 +1881,7 @@ pub fn build_briefing(
         right_x + 18.,
         my + 64.,
         right_w - 36.,
-        12.5,
+        theme::BODY,
         theme::TEXT_SECONDARY,
         if study.phone.is_empty() {
             "Pair once from Android -> Devices".to_string()
@@ -1908,7 +1931,7 @@ pub fn build_briefing(
         right_x + 32.,
         my + 214.,
         right_w - 64.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "FOCUS ENGINE",
     );
@@ -1916,7 +1939,7 @@ pub fn build_briefing(
         right_x + 32.,
         my + 236.,
         right_w - 64.,
-        14.5,
+        16.,
         theme::AMBER_CREAM,
         format!("{budget}m Default Sprint"),
     );
@@ -1924,7 +1947,7 @@ pub fn build_briefing(
         right_x + 32.,
         my + 266.,
         right_w - 64.,
-        11.,
+        theme::CAPTION,
         theme::TEXT_SECONDARY,
         format!(
             "Silk waves: {}",
@@ -1935,9 +1958,9 @@ pub fn build_briefing(
     if !cal.note.is_empty() {
         s.mono_label(
             right_x + 18.,
-            my + mh - 30.,
+            my + sync_h - 30.,
             right_w - 36.,
-            11.,
+            theme::CAPTION,
             theme::AMBER_CREAM,
             &cal.note,
         );
@@ -1952,8 +1975,9 @@ pub fn build_settings(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 14.;
-    let left_w = (mw * 0.48).clamp(340., 840.);
+    let gap = theme::PANEL_GAP;
+    let mh = mh.min(476.);
+    let left_w = mw * 0.48;
     let right_x = mx + left_w + gap;
     let right_w = (mw - left_w - gap).max(340.);
 
@@ -1976,7 +2000,7 @@ pub fn build_settings(
         mx + 18.,
         my + 16.,
         left_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::AMBER,
         "PREFERENCES & WORKSPACE",
     );
@@ -1984,7 +2008,7 @@ pub fn build_settings(
         mx + 18.,
         my + 36.,
         left_w - 36.,
-        20.,
+        theme::HEADING,
         theme::TEXT_PRIMARY,
         "Desktop Settings",
     );
@@ -1993,7 +2017,7 @@ pub fn build_settings(
         mx + 18.,
         my + 78.,
         left_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "DEFAULT LOCK-IN DURATION",
     );
@@ -2009,7 +2033,7 @@ pub fn build_settings(
         mx + 18.,
         my + 148.,
         left_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "GLASS MOTION & MATERIALS",
     );
@@ -2038,7 +2062,7 @@ pub fn build_settings(
 
     // Keyboard shortcuts card
     let kb_y = my + 266.;
-    let kb_h = (mh - 316.).clamp(142., 210.);
+    let kb_h = 160.;
     s.card(
         mx + 18.,
         kb_y,
@@ -2055,16 +2079,16 @@ pub fn build_settings(
         mx + 32.,
         kb_y + 13.,
         left_w - 64.,
-        10.5,
+        theme::CAPTION,
         theme::SKY,
         "KEYBOARD SHORTCUTS",
     );
-    for (li, row) in [
-        "1 – 5 / ← →     Switch workspace views",
-        "M                Expand / collapse glass navigation",
-        "/ or N           Jump to inline Quick Capture",
-        "Space            Start / pause Lock-In timer",
-        "Esc              Collapse drawer or cancel edit",
+    for (li, (key, action)) in [
+        ("1–5 / ← →", "Switch workspace views"),
+        ("M", "Expand / collapse navigation"),
+        ("/ or N", "Quick Capture"),
+        ("Space", "Start / pause Lock-In timer"),
+        ("Esc", "Close drawer or cancel edit"),
     ]
     .into_iter()
     .enumerate()
@@ -2073,26 +2097,21 @@ pub fn build_settings(
         if ry + 18. > kb_y + kb_h - 6. {
             break;
         }
-        s.mono_label(
-            mx + 32.,
-            ry,
-            left_w - 64.,
-            11.,
-            theme::TEXT_SECONDARY,
-            row,
-        );
+        s.mono_label(mx + 32., ry, 72., theme::CAPTION, theme::SKY, key);
+        s.label(mx + 108., ry - 1., left_w - 140., 14., theme::TEXT_SECONDARY, action);
     }
 
     s.mono_label(
         mx + 18.,
         my + mh - 30.,
         left_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::TEXT_DIM,
         "Phoenix 0.6.3 · Win32 Direct2D · DPAPI Local Vault",
     );
 
     // Right panel: Tailscale Sync, Pair Code, Vault Backup/Restore
+    let devices = s.tiles.len();
     s.card(
         right_x,
         my,
@@ -2109,7 +2128,7 @@ pub fn build_settings(
         right_x + 18.,
         my + 16.,
         right_w - 36.,
-        10.5,
+        theme::CAPTION,
         theme::SKY,
         "DEVICES & ENCRYPTED SYNC",
     );
@@ -2132,7 +2151,7 @@ pub fn build_settings(
         right_x + 18.,
         my + 92.,
         right_w - 36.,
-        12.,
+        13.,
         theme::SKY,
         link::status(),
     );
@@ -2140,7 +2159,7 @@ pub fn build_settings(
         right_x + 18.,
         my + 114.,
         right_w - 36.,
-        12.5,
+        theme::BODY,
         theme::TEXT_SECONDARY,
         if study.phone.is_empty() {
             "Open Android → Devices once to pair".to_string()
@@ -2183,7 +2202,7 @@ pub fn build_settings(
             right_x + 30.,
             dy + 9.,
             right_w - 60.,
-            12.5,
+            theme::BODY,
             theme::AMBER_CREAM,
             first,
         );
@@ -2191,7 +2210,7 @@ pub fn build_settings(
             right_x + 30.,
             dy + 30.,
             right_w - 60.,
-            12.5,
+            theme::BODY,
             theme::AMBER_CREAM,
             second,
         );
@@ -2221,12 +2240,13 @@ pub fn build_settings(
         false,
     );
 
+    let end_y = s.fit_panel(devices, if cal.note.is_empty() { 16. } else { 42. });
     if !cal.note.is_empty() {
         s.mono_label(
             right_x + 18.,
-            my + mh - 30.,
+            end_y - 30.,
             right_w - 36.,
-            11.,
+            theme::CAPTION,
             theme::AMBER_CREAM,
             &cal.note,
         );

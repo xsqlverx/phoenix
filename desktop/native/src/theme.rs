@@ -17,8 +17,14 @@ pub const CREAM: u32 = 0xf5e6cc;
 
 pub const TEXT_PRIMARY: u32 = 0xf7f3ea;
 pub const TEXT_SECONDARY: u32 = 0xa7b4c8;
-pub const TEXT_DIM: u32 = 0x6f7d93;
+pub const TEXT_DIM: u32 = 0x8998ae;
 
 pub const MINT: u32 = 0x5ee6a8;
 pub const CORAL: u32 = 0xff7b7b;
 pub const BORDER: u32 = 0xffffff;
+
+// Logical pixels before Windows DPI and workspace zoom.
+pub const CAPTION: f32 = 12.;
+pub const BODY: f32 = 14.5;
+pub const HEADING: f32 = 22.;
+pub const PANEL_GAP: f32 = 12.;

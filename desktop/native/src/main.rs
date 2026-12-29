@@ -2,6 +2,8 @@
 #[path = "../../bench.rs"]
 mod bench;
 mod link;
+#[cfg(test)]
+mod layout_tests;
 mod materials;
 mod planner;
 mod render;
@@ -77,14 +79,19 @@ fn state(f: impl FnOnce(&mut State)) {
     })
 }
 
+// Keep a full editor and both columns visible. Scale layout and hit testing
+// together in logical units, after accounting for the monitor's Windows DPI.
+fn workspace_zoom(width: f32, height: f32) -> f32 {
+    (width / 1040.).min(height / 648.).clamp(1., 1.8)
+}
+
 unsafe fn effective_dpi(hwnd: HWND) -> f32 {
     let sys = GetDpiForWindow(hwnd) as f32;
     let mut r = RECT::default();
     if GetClientRect(hwnd, &mut r).is_ok() && r.right > 0 && r.bottom > 0 {
         let dip_w = r.right as f32 * 96. / sys;
         let dip_h = r.bottom as f32 * 96. / sys;
-        let zoom = (dip_w / 1400.).min(dip_h / 820.).clamp(1.0, 1.25);
-        return sys * zoom;
+        return sys * workspace_zoom(dip_w, dip_h);
     }
     sys
 }

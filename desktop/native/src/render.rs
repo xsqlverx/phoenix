@@ -483,7 +483,7 @@ impl Renderer {
                     t.size.max(7.),
                     w!("en-US"),
                 )?;
-                let multiline = !t.mdl2 && t.h > t.size * 2.25;
+                let multiline = !t.center && t.h > t.size * 2.25;
                 fmt.SetWordWrapping(if multiline {
                     DWRITE_WORD_WRAPPING_WHOLE_WORD
                 } else {
@@ -498,6 +498,17 @@ impl Renderer {
                     fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
                 } else if t.right {
                     fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+                }
+                // Trim to the actual glyph width, including on narrow windows.
+                if !t.center && !t.right {
+                    let sign = self.dw.CreateEllipsisTrimmingSign(&fmt)?;
+                    fmt.SetTrimming(
+                        &DWRITE_TRIMMING {
+                            granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
+                            ..Default::default()
+                        },
+                        &sign,
+                    )?;
                 }
                 let text_w = (t.w - t.pad_x * 2.).max(4.);
                 cache[i] = Some(self.dw.CreateTextLayout(

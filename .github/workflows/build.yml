@@ -75,6 +75,13 @@ jobs:
         with:
           workspaces: desktop/native -> target
       - run: cargo test --manifest-path desktop/native/Cargo.toml
+        env:
+          PHOENIX_PREVIEWS: ${{ runner.temp }}/phoenix-previews
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Phoenix-Layout-Previews
+          path: ${{ runner.temp }}/phoenix-previews/*.bmp
+          retention-days: 3
       - run: cargo build --release --manifest-path desktop/native/Cargo.toml
       - run: Get-FileHash desktop/native/target/release/phoenix-native.exe | Format-List
       - uses: actions/upload-artifact@v4
