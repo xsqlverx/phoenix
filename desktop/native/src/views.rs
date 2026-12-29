@@ -700,7 +700,7 @@ pub fn build_command(
     }
 
     // 2. Hero Priority Block + Live Lock-In Tunnel
-    let hero_y = my + cap_h + gap;
+    let first_y = my + cap_h + gap;
     let lock_on = cal.lock_running;
     let active_entry = cal
         .lock_target_id
@@ -729,6 +729,10 @@ pub fn build_command(
     } else {
         150.
     };
+    let review_first = !cal.show_trend && !lock_on && active_entry.is_none();
+    let available = my + mh - first_y - hero_h - gap;
+    let review_h = available.min(224.);
+    let hero_y = if review_first { first_y + review_h + gap } else { first_y };
     s.card(
         mx,
         hero_y,
@@ -1052,15 +1056,15 @@ pub fn build_command(
         s.button(mx + 210., btn_y, 130., 36., "+ Schedule", Add, false);
     }
 
-    // 3. 7-Day Execution Trajectory Curve Card
-    let traj_y = hero_y + hero_h + gap;
+    // Keep review above the open timer on days without a priority.
+    let traj_y = if review_first { first_y } else { hero_y + hero_h + gap };
     let curve_pts = momentum_curve(study, today);
     let chart_limit = if curve_pts.iter().any(|d| d.score > 0.) {
         300.
     } else {
         232.
     };
-    let traj_h = (my + mh - traj_y).min(chart_limit);
+    let traj_h = if cal.show_trend { available.min(chart_limit) } else { review_h };
     s.card(
         mx,
         traj_y,
@@ -1074,70 +1078,75 @@ pub fn build_command(
         Idle,
     );
 
-    let today_pct = curve_pts
-        .last()
-        .map(|d| (d.score * 100.).round() as i32)
-        .unwrap_or(0);
-    s.mono_label(
-        mx + 18.,
-        traj_y + 15.,
-        arena_w * 0.68,
-        theme::CAPTION,
-        theme::TEXT_DIM,
-        "7-DAY EXECUTION TRAJECTORY",
-    );
-    s.mono_right(
-        mx + 18.,
-        traj_y + 15.,
-        arena_w - 36.,
-        theme::CAPTION,
-        theme::SKY,
-        format!("TODAY {today_pct}%"),
-    );
-
-    let graph_y = traj_y + 38.;
-    let graph_h = (traj_h - 94.).max(76.);
-    let scores: Vec<f32> = curve_pts.iter().map(|d| d.score).collect();
-    let labels: Vec<String> = curve_pts.iter().map(|d| d.label.clone()).collect();
-    s.curves.push(TrajectoryScene {
-        x: mx + 14.,
-        y: graph_y,
-        w: arena_w - 28.,
-        h: graph_h,
-        scores,
-        labels: labels.clone(),
-    });
-
-    let n_lbl = labels.len().max(1);
-    let lbl_w = (arena_w - 44.) / (n_lbl - 1).max(1) as f32;
-    for (li, lbl) in labels.iter().enumerate() {
-        let lx = mx + 22. + li as f32 * lbl_w - 10.;
-        let is_today = li + 1 == n_lbl;
-        s.mono_center(
-            lx,
-            graph_y + graph_h - 16.,
-            20.,
-            16.,
+    if !cal.show_trend {
+        crate::review::draw(cal, s, &study.agenda, today, (mx, traj_y, arena_w, traj_h));
+    } else {
+        s.button(mx + arena_w - 106., traj_y + 9., 90., 28., "Review", ToggleTrend, false);
+        let today_pct = curve_pts
+            .last()
+            .map(|d| (d.score * 100.).round() as i32)
+            .unwrap_or(0);
+        s.mono_label(
+            mx + 18.,
+            traj_y + 15.,
+            arena_w * 0.68,
             theme::CAPTION,
-            if is_today {
-                theme::AMBER_CREAM
-            } else {
-                theme::TEXT_DIM
-            },
-            lbl,
+            theme::TEXT_DIM,
+            "7-DAY TREND",
+        );
+        s.mono_right(
+            mx + 18.,
+            traj_y + 15.,
+            arena_w - 130.,
+            theme::CAPTION,
+            theme::SKY,
+            format!("TODAY {today_pct}%"),
+        );
+
+        let graph_y = traj_y + 38.;
+        let graph_h = (traj_h - 94.).max(76.);
+        let scores: Vec<f32> = curve_pts.iter().map(|d| d.score).collect();
+        let labels: Vec<String> = curve_pts.iter().map(|d| d.label.clone()).collect();
+        s.curves.push(TrajectoryScene {
+            x: mx + 14.,
+            y: graph_y,
+            w: arena_w - 28.,
+            h: graph_h,
+            scores,
+            labels: labels.clone(),
+        });
+
+        let n_lbl = labels.len().max(1);
+        let lbl_w = (arena_w - 44.) / (n_lbl - 1).max(1) as f32;
+        for (li, lbl) in labels.iter().enumerate() {
+            let lx = mx + 22. + li as f32 * lbl_w - 10.;
+            let is_today = li + 1 == n_lbl;
+            s.mono_center(
+                lx,
+                graph_y + graph_h - 16.,
+                20.,
+                16.,
+                theme::CAPTION,
+                if is_today {
+                    theme::AMBER_CREAM
+                } else {
+                    theme::TEXT_DIM
+                },
+                lbl,
+            );
+        }
+
+        let insight = cockpit_insight(study, now);
+        s.wrapped(
+            mx + 18.,
+            traj_y + traj_h - 50.,
+            arena_w - 36.,
+            42.,
+            theme::BODY,
+            theme::AMBER_CREAM,
+            insight,
         );
     }
-
-    let insight = cockpit_insight(study, now);
-    s.wrapped(
-        mx + 18.,
-        traj_y + traj_h - 50.,
-        arena_w - 36.,
-        42.,
-        theme::BODY,
-        theme::AMBER_CREAM,
-        insight,
-    );
 
     // 4. Right Runway: Upcoming Today + S2 Attendance Watch
     let today_iso = today.to_string();

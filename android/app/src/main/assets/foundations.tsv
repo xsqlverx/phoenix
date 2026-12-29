@@ -1,0 +1,30 @@
+c01	Programming in C	With int a = 7, b = 2, what do a / b and a % b return?	3 and 1. Integer division drops the fraction. The remainder is 7 - 2 × 3.
+d01	Discrete maths	A password has two letters from A, B, C. Repeats allowed. How many choices?	9. Each of the 3 first letters has 3 possible second letters.
+m01	Maths	If f(x) = x² + 3x, what is the slope at x = 2?	7. Differentiate first to get 2x + 3, then substitute 2.
+c02	Programming in C	How many times does this run? for (int i = 1; i < 9; i *= 2)	4 times. The values are 1, 2, 4 and 8. The next value is 16.
+d02	Discrete maths	Negate “Every student submitted” precisely.	At least one student did not submit. It need not be the whole class.
+m02	Maths	What is the area under y = 2x from x = 0 to 3?	9. It is a triangle of base 3 and height 6. Half of 3 × 6 is 9.
+c03	Programming in C	int a[] = {4, 7, 9}; What does a[1] + a[2] give?	16. Positions start at 0, so a[1] is 7 and a[2] is 9.
+d03	Discrete maths	When is the implication “if P then Q” false?	Only when P is true and Q is false. That is the counterexample to the promise.
+m03	Maths	For f(x,y) = x²y + y³, find the partial derivative in x.	2xy. Hold y constant, so the y³ term contributes zero.
+c04	Programming in C	int n = 4; int x = n++; What are x and n now?	x is 4 and n is 5. Post-increment gives the old value to x.
+d04	Discrete maths	A set has four distinct elements. How many subsets does it have?	16. Include or exclude each element independently, giving 2⁴ possibilities.
+m04	Maths	Find the determinant of the matrix with rows (2, 3) and (1, 4).	5. Multiply the main diagonal and subtract the other product, 2 × 4 - 3 × 1.
+c05	Programming in C	Why is if (n = 0) a bug when checking whether n is zero?	It assigns zero and tests false. Use n == 0 to compare without changing n.
+d05	Discrete maths	20 students use C, 12 use Python, 5 use both. How many use at least one?	27. Add 20 and 12 and subtract the 5 counted twice.
+m05	Maths	Differentiate (3x + 1)². Which factor is easy to miss?	6(3x + 1). The chain rule contributes 3 from the inner expression.
+c06	Programming in C	int x = 5; int *p = &x; *p += 2; What changed?	x is now 7. Dereferencing p writes to the original variable.
+d06	Discrete maths	How many edges are in a simple complete graph on five vertices?	10. Each vertex has 4 neighbours. Divide 5 × 4 by 2 to avoid double counting.
+m06	Maths	What is the dot product of (2, -1) and (1, 2)? What does it mean?	Zero. The two nonzero vectors are perpendicular.
+c07	Programming in C	How many bytes does char s[] = "code"; reserve?	5 bytes. Four letters plus the terminating null character.
+d07	Discrete maths	What is the contrapositive of “If it rains, the road is wet”?	If the road is not wet, it did not rain. Reverse and negate both parts.
+m07	Maths	What is the integral of 1/x for x greater than zero?	ln(x) + C. Its derivative is 1/x. Remember the arbitrary constant.
+c08	Programming in C	Why does n != 0 && 10 / n > 1 avoid division by zero?	When n is zero, the first test fails. Logical AND skips its right operand.
+d08	Discrete maths	How many ways can you choose two people from six if order is irrelevant?	15. There are 6 × 5 ordered choices. Divide by 2 for the two orders.
+m08	Maths	Solve x + y = 7 and x - y = 3 without substitution.	Add the equations to get 2x = 10. So x = 5 and y = 2.
+c09	Programming in C	int x = 2; while (x < 10) x += 3; What value ends the loop?	11. The tested values go 2, 5, 8, 11. Only the last fails the test.
+d09	Discrete maths	Is “has the same birthday as” transitive? Give a reason.	Yes. If A shares B’s birthday and B shares C’s, A and C share it too.
+m09	Maths	What happens to (x² - 4)/(x - 2) as x approaches 2?	It tends to 4. Cancel the common factor x - 2 away from 2 to get x + 2.
+c10	Programming in C	What is the difference between break and continue inside a loop?	break leaves the loop. continue skips the rest of this iteration.
+d10	Discrete maths	Two fair coins are tossed. What is the probability of at least one head?	3/4. Of HH, HT, TH and TT, only TT has no head.
+m10	Maths	Where is the minimum of f(x) = (x - 3)² + 2, and what is its value?	At x = 3 the square is zero, so the minimum value is 2.

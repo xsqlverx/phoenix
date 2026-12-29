@@ -32,7 +32,7 @@ pub struct BriefSection {
 }
 
 fn is_operational(e: &Entry) -> bool {
-    !matches!(e.kind.as_str(), "confirmed" | "holiday")
+    !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday" | "predicted")
 }
 
 fn parse_entry_time(s: &str) -> Option<NaiveTime> {
@@ -517,7 +517,13 @@ pub fn briefing_sections(study: &Study, now: DateTime<Local>, budget: u16) -> Ve
         }
     }
     if s2_lines.is_empty() {
-        s2_lines.push("All logged S2 courses above 75% attendance target".to_string());
+        let logged = COURSES.iter().enumerate().any(|(idx, _)|
+            attendance_stats(&study.agenda.entries, idx).is_some());
+        s2_lines.push(if logged {
+            "All logged S2 courses above 75% attendance target".to_string()
+        } else {
+            "No attendance logged yet.".to_string()
+        });
     }
     sections.push(BriefSection {
         heading: "S2 ATTENDANCE WATCH".to_string(),

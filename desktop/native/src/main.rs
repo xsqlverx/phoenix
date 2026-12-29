@@ -7,6 +7,7 @@ mod layout_tests;
 mod materials;
 mod planner;
 mod render;
+mod review;
 mod semester;
 mod store;
 mod telemetry;

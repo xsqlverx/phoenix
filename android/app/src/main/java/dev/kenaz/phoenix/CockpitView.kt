@@ -31,6 +31,8 @@ import java.util.Locale
 
 @Composable
 internal fun CockpitView(
+    busy: Boolean,
+    commit: Commit,
     data: Study,
     now: LocalDateTime,
     budget: Int,
@@ -140,7 +142,9 @@ internal fun CockpitView(
             }
         }
 
-        // Hero Next Move
+        // Let real deadlines lead. With no work scheduled, start directly
+        // with a short warm-up instead of asking for a timetable.
+        if (gap >= 5 && hero == null) DailyReview(data.agenda, today, busy, commit)
         Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 val windowText = when {
@@ -166,7 +170,7 @@ internal fun CockpitView(
             val headline = when {
                 gap < 5 -> "Focus on the room you’re in."
                 hero != null -> hero.title
-                rows.isEmpty() -> "Set your S2 runway."
+                rows.isEmpty() -> "No deadlines on file."
                 else -> "Today’s priority queue is clear."
             }
             val subline = when {
@@ -176,7 +180,7 @@ internal fun CockpitView(
                     if (hero.due) "Due ${hero.date} · ${hero.time}" else hero.time,
                     "${minOf(gap, hero.minutes)} min fit"
                 ).joinToString(" · ")
-                rows.isEmpty() -> "Set up weekly classes in S2 or capture one task in 5 seconds."
+                rows.isEmpty() -> "Use Quick to save a real task whenever it comes up."
                 else -> "Listen to your briefing or start an open Lock-In block."
             }
             Text(
@@ -223,7 +227,6 @@ internal fun CockpitView(
                     gap < 5 -> "Open S2 Pulse"
                     hero != null -> "Lock in · ${minOf(gap, hero.minutes)}m"
                     now.hour < 11 -> "Play Briefing"
-                    rows.isEmpty() -> "Capture first move"
                     else -> "Lock in · ${budget}m"
                 }
                 Box(
@@ -238,7 +241,6 @@ internal fun CockpitView(
                                 gap < 5 -> onOpenS2()
                                 hero != null -> onStartLockIn(hero, minOf(gap, hero.minutes))
                                 now.hour < 11 -> onOpenBriefing()
-                                rows.isEmpty() -> onOpenCapture(null)
                                 else -> onStartLockIn(null, budget)
                             }
                         },
@@ -267,6 +269,8 @@ internal fun CockpitView(
                 }
             }
         }
+
+        if (gap >= 5 && hero != null) DailyReview(data.agenda, today, busy, commit)
 
         // 28-Day Consistency Card
         val litCount = grid.count { it.level > 0 }

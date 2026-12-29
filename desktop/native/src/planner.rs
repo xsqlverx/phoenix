@@ -67,6 +67,9 @@ pub enum Action {
     ToggleTodayDone(usize),
     Edit(usize),
     Budget(u16),
+    ToggleTrend,
+    RevealReview,
+    RateReview(bool),
     Another,
     Pause,
     StartLock,
@@ -592,7 +595,7 @@ impl Editor {
             row.subject = COURSES[i].0.into();
             row.done = true;
             row.rev = self.original.as_ref().map_or(1, |e| e.rev + 1);
-            next.agenda.merge(Agenda { entries: vec![row] })?;
+            next.agenda.merge(Agenda { entries: vec![row], ..Default::default() })?;
             return Ok(());
         }
         let [name, subject, time, weeks, length, _] = &self.values;
@@ -638,7 +641,7 @@ impl Editor {
             row.kind = kind.into();
             row.minutes = minutes;
             row.subject = subject.into();
-            next.agenda.merge(Agenda { entries: vec![row] })?;
+            next.agenda.merge(Agenda { entries: vec![row], ..Default::default() })?;
         } else {
             let n = if self.kind == 1 {
                 weeks.parse().unwrap_or(0)
@@ -670,6 +673,8 @@ pub struct Calendar {
     pub changed: f32,
     pub scene: Scene,
     pub nav_open: bool,
+    pub show_trend: bool,
+    pub revealed: Option<crate::review::Prompt>,
     pub capture_active: bool,
     pub capture_text: String,
     capture_high: Option<u16>,
@@ -698,6 +703,8 @@ impl Default for Calendar {
             changed: -1.,
             scene: Scene::new(),
             nav_open: false,
+            show_trend: false,
+            revealed: None,
             capture_active: false,
             capture_text: String::new(),
             capture_high: None,
@@ -925,6 +932,21 @@ impl Calendar {
                 *study = next;
                 self.choice = 0;
             }
+            ToggleTrend => self.show_trend = !self.show_trend,
+            RevealReview => {
+                self.revealed = crate::review::reveal(&study.agenda, Local::now().date_naive());
+            }
+            RateReview(recalled) => {
+                if let Some(shown) = &self.revealed {
+                    let mut next = study.clone();
+                    let today = Local::now().date_naive();
+                    if crate::review::rate(&mut next.agenda, today, shown, recalled)? {
+                        next.save()?;
+                        *study = next;
+                    }
+                }
+                self.revealed = None;
+            }
             Another => self.choice = self.choice.wrapping_add(1),
             StartLock => {
                 let now = Local::now();
@@ -998,6 +1020,7 @@ impl Calendar {
                     let mut next = study.clone();
                     next.agenda.merge(Agenda {
                         entries: vec![entry],
+                        ..Default::default()
                     })?;
                     next.save()?;
                     *study = next;

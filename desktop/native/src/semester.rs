@@ -159,7 +159,7 @@ pub fn adjust_attendance(
     row.subject = COURSES[i].0.into();
     row.done = true;
     row.rev = old.as_ref().map_or(1, |e| e.rev + 1);
-    agenda.merge(Agenda { entries: vec![row] })?;
+    agenda.merge(Agenda { entries: vec![row], ..Default::default() })?;
     Ok(())
 }
 

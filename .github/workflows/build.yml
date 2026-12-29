@@ -54,7 +54,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='16' versionName='0.6.3'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='17' versionName='0.6.4'" "$RUNNER_TEMP/badging.txt"
           grep -F "launchable-activity: name='dev.kenaz.phoenix.MainActivity'" "$RUNNER_TEMP/badging.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           sha256sum "$apk"
@@ -141,7 +141,7 @@ jobs:
           cp "$exe" "Phoenix-$ver.exe"
           sha256sum "Phoenix-$ver.apk" "Phoenix-$ver.exe" > SHA256SUMS
           cat SHA256SUMS
-          notes="Phoenix $ver (Phase 0): Reconciles Windows scroll/keyboard/draft/deletion fixes with the 0.6 cockpit & morning briefing redesign, restores S2 class duration/weekly repeat/predicted/confirmed topics in Android CaptureView, fixes link.rs bounded request queue and non-class duration preservation, adds rolling 7-day + pre-restore encrypted local backups, and retires the Tauri CI job."
+          notes="Phoenix $ver brings Daily review to Android and Windows. Try three questions offline without a timetable. Add confirmed class topics on Android to put your own material first. Update both devices to sync review history. Windows also gets larger text and more compact panels."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "Phoenix-$ver.apk" "Phoenix-$ver.exe" SHA256SUMS --clobber
           else

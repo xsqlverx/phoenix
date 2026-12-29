@@ -2,6 +2,12 @@
 
 Phoenix is an offline study planner for Windows and Android. Schedule study tasks by date and time, mark them complete on either device and exchange changes without a server or subscription.
 
+## Daily review (0.6.4)
+
+Open Command on Windows or the Android home screen for up to three questions per local day. The 30 offline warm-ups cover C, maths and discrete maths. These are practice questions, not a claim about class coverage. Try answering from memory, then reveal the answer. Tomorrow schedules a retry for the next day. Got it increases the interval to 3, 7, 14 and then 30 days. Missed days do not add to the daily limit.
+
+On Android, **Add a class topic** saves a confirmed topic under the selected subject. Confirmed topics take priority over warm-ups. Check these against your own notes. Predicted lessons stay out until confirmed. If today's round is full, the topic waits for the next available round. Review records sync with the encrypted agenda and survive .phx export. Update both devices for this feature. Reviews never mark assignments complete or add focus minutes.
+
 ## Getting started
 
 Use **Phoenix-Native** on Windows and **Phoenix-Android-preview** on Android from a successful [Phoenix builds run](https://github.com/xsqlverx/phoenix/actions/workflows/build.yml). The **Phoenix-Windows** artifact is the Tauri comparison prototype with sample content.

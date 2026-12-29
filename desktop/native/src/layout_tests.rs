@@ -92,6 +92,17 @@ fn panels_fit_across_window_sizes() {
                         fs::create_dir_all(dir).unwrap();
                         let path = Path::new(dir).join(format!("{width}-{state}-{tab}.bmp"));
                         capture(&cal, tab, width, height, zoom, &path);
+                        if tab == 0 && width == 844 {
+                            cal.revealed = crate::review::reveal(&data.agenda, cal.day);
+                            cal.render_tab(tab, w, h, data);
+                            capture(&cal, tab, width, height, zoom,
+                                &Path::new(dir).join(format!("{width}-{state}-answer.bmp")));
+                            cal.revealed = None;
+                            cal.show_trend = true;
+                            cal.render_tab(tab, w, h, data);
+                            assert_eq!(cal.scene.curves.len(), 1);
+                            cal.show_trend = false;
+                        }
                     }
                 }
             }

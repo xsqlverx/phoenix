@@ -117,6 +117,17 @@ impl Entry {
 #[derive(Clone, Default, Serialize, Deserialize, Debug, Eq, PartialEq)]
 pub struct Agenda {
     pub entries: Vec<Entry>,
+    #[serde(default)]
+    pub reviews: BTreeMap<String, Review>,
+}
+
+// Latest recall per question, separate from coursework and attendance.
+#[derive(Clone, Serialize, Deserialize, Debug, Eq, PartialEq)]
+pub struct Review {
+    pub day: String,
+    pub interval: u16,
+    pub rev: u64,
+    pub stamp: String,
 }
 impl Agenda {
     pub fn schedule(
@@ -168,7 +179,7 @@ impl Agenda {
             row.stamp = token();
             rows.push(row);
         }
-        self.merge(Self { entries: rows })
+        self.merge(Self { entries: rows, ..Self::default() })
     }
     pub fn merge(&mut self, other: Self) -> DataResult<usize> {
         if other.entries.len() > 2000 {
@@ -194,6 +205,31 @@ impl Agenda {
         if map.len() > 2000 {
             return Err("This preview supports 2,000 entries.");
         }
+        let mut reviews = self.reviews.clone();
+        for (id, r) in other.reviews {
+            let starter = id.len() == 3 && id.as_bytes()[0].is_ascii_lowercase()
+                && id.as_bytes()[1..].iter().all(u8::is_ascii_digit);
+            if !(valid_token(&id) || starter) || !valid_token(&r.stamp)
+                || !(1..=1_000_000_000).contains(&r.rev)
+                || !matches!(r.interval, 1 | 3 | 7 | 14 | 30)
+                || r.day.len() != 10 || r.day.as_str() < "2000-01-01"
+                || r.day.as_str() > "2099-12-31"
+                || r.day.parse::<NaiveDate>().ok().map(|d| d.to_string()) != Some(r.day.clone())
+            {
+                return Err("Invalid review record.");
+            }
+            if reviews.get(&id).is_some_and(|old|
+                (old.rev, &old.day, &old.stamp) >= (r.rev, &r.day, &r.stamp)
+            ) {
+                continue;
+            }
+            reviews.insert(id, r);
+            changes += 1;
+        }
+        if reviews.len() > 2200 {
+            return Err("Too many review records.");
+        }
+        self.reviews = reviews;
         self.entries = map.into_values().collect();
         self.entries
             .sort_by(|a, b| (&a.date, &a.time, &a.id).cmp(&(&b.date, &b.time, &b.id)));
@@ -211,10 +247,12 @@ impl Agenda {
             #[derive(Serialize)]
             struct Reply<'a> {
                 entries: &'a [Entry],
+                reviews: &'a BTreeMap<String, Review>,
                 pdf_version: u8,
             }
             serde_json::to_vec(&Reply {
                 entries: &self.entries,
+                reviews: &self.reviews,
                 pdf_version: 2,
             })
         } else {
@@ -362,6 +400,7 @@ mod tests {
     fn offline() {
         let key = token();
         let mut a = Agenda {
+            reviews: Default::default(),
             entries: vec![Entry::new("Sample", "2027-01-02", "12:30").unwrap()],
         };
         let file = a.seal(&key).unwrap();

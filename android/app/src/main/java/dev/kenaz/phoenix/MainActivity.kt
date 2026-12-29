@@ -235,6 +235,8 @@ internal fun Phoenix(
             ) { target ->
                 when (target) {
                     PhoenixSurface.Cockpit -> CockpitView(
+                        busy = busy,
+                        commit = commit,
                         data = data,
                         now = now,
                         budget = budget,

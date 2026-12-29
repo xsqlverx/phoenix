@@ -86,7 +86,9 @@ class AgendaTest {
             val bytes = File(dir, "pc.phx").readBytes()
             val phone = Agenda.open(bytes, key)
             assertEquals("Sample Ω", phone.entries.single().title)
-            val edited = phone.merge(Agenda(listOf(phone.entries.single().toggle(),
+            assertEquals(3, phone.reviews.getValue("c01").interval)
+            val reviewed = phone.rate("c01", java.time.LocalDate.parse("2028-03-03"), true)
+            val edited = reviewed.merge(Agenda(listOf(phone.entries.single().toggle(),
                 Entry("Offline phone", "2028-03-01", "12:00", kind = "deadline", subject = "Sample"))))
             assertEquals(edited, edited.merge(phone))
             File(dir, "phone.phx").writeBytes(edited.seal(key))
@@ -99,6 +101,7 @@ class AgendaTest {
             step("receive")
             assertEquals(course,Agenda.open(File(dir,"academic-return.phx").readBytes(),key).entries.single())
             val result = Agenda.open(File(dir, "return.phx").readBytes(), key)
+            assertEquals(edited.reviews, result.reviews)
             assertEquals(3, result.entries.size)
             assertEquals("deadline", result.entries[1].kind)
             assertEquals("Sample", result.entries[1].subject)
