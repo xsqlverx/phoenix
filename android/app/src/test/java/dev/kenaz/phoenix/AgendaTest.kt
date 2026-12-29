@@ -112,4 +112,39 @@ class AgendaTest {
             dir.delete()
         }
     }
+
+    @Test fun quickCaptureAndTelemetry() {
+        val now = java.time.LocalDateTime.parse("2026-12-25T14:15")
+        val draft = parseQuickCapture("Submit C record tomorrow 5pm", now)!!
+        assertEquals("lab", draft.kind)
+        assertEquals("A205EST04", draft.subject)
+        assertEquals(now.toLocalDate().plusDays(1), draft.date)
+        assertEquals("17:00", draft.time)
+
+        val quiz = parseQuickCapture("Discrete quiz 28/12 9:30", now)!!
+        assertEquals("exam", quiz.kind)
+        assertEquals("A205PCT05", quiz.subject)
+        assertEquals(java.time.LocalDate.of(2026, 12, 28), quiz.date)
+        assertEquals("09:30", quiz.time)
+
+        val today = now.toLocalDate()
+        val doneEntry = Entry("Proofs", today.toString(), "10:00", done = true)
+        val study = Study(agenda = Agenda(listOf(doneEntry)))
+            .recordFocus(today, 25)
+            .recordFocus(today, 20)
+        assertEquals(2, study.focusDays[today.toString()])
+        assertEquals(45, study.focusMinutes[today.toString()])
+
+        val grid = consistencyGrid(study.agenda, study.focusDays, study.focusMinutes, today)
+        assertEquals(28, grid.size)
+        val todayCell = grid.single { it.isToday }
+        assertEquals(2, todayCell.blocks)
+        assertEquals(1, todayCell.completedTasks)
+        assertEquals(3, todayCell.level)
+        assertEquals(1, executionStreak(study.agenda, study.focusDays, today))
+
+        val curve = momentumCurve(study.agenda, study.focusDays, study.focusMinutes, today)
+        assertEquals(7, curve.size)
+        assertTrue(curve.last() > curve.first())
+    }
 }

@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.work.*
 import java.time.*
 import java.util.concurrent.TimeUnit
@@ -62,6 +63,24 @@ private fun SharedPreferences.pending():List<Suggestion>{
 
 private fun SharedPreferences.Editor.queue(rows:List<Suggestion>)=
     remove("candidate").putString(inboxKey,org.json.JSONArray().apply{rows.forEach{put(it.encode())}}.toString())
+
+internal fun Context.pendingSuggestions(): List<Suggestion> = settings().pending()
+
+@Composable
+internal fun rememberPendingAlerts(): List<Suggestion> {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.settings() }
+    var rows by remember { mutableStateOf(prefs.pending()) }
+    DisposableEffect(prefs) {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == inboxKey) rows = prefs.pending()
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        rows = prefs.pending()
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return rows
+}
 
 internal fun Context.reviewed(id:String){
     val prefs=settings()
@@ -141,26 +160,40 @@ internal fun AcademicSettings(){
         else wm.cancelUniqueWork("agenda")
     }
     val permission=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){enable(it)}
-    Text("Academic alerts",style=MaterialTheme.typography.titleLarge)
-    Text("Daily summary and approaching deadlines, 07–20h. Quiet during scheduled classes, including extended labs.")
-    OutlinedButton(onClick={
-        if(!alerts&&Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        else enable(!alerts)
-    }){Text(if(alerts)"Turn off reminders" else "Enable reminders")}
-    Text("WhatsApp groups",style=MaterialTheme.typography.titleMedium)
-    Text("Android grants broad notification access. Phoenix checks exact group titles locally. Groups with identical titles cannot be distinguished. Review suggestions in +.")
-    groups.sorted().forEach{title->
-        OutlinedButton(onClick={select(groups-title)}){Text("Remove   ·   $title")}
+    Text("Academic alerts",color=PhoenixPalette.TextPrimary,style=MaterialTheme.typography.titleMedium)
+    Text("Approaching deadlines, 07–20h. Daily summary skips days with Morning Briefing enabled. Quiet during scheduled classes.",
+        color=PhoenixPalette.TextSecondary,style=MaterialTheme.typography.bodySmall)
+    androidx.compose.foundation.layout.Row(horizontalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)){
+        OutlinedButton(onClick={
+            if(!alerts&&Build.VERSION.SDK_INT>=33)permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            else enable(!alerts)
+        }){Text(if(alerts)"Turn off reminders" else "Enable reminders",color=PhoenixPalette.Sky)}
+        TextButton(onClick={
+            runCatching{ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
+        }){Text("Notification access",color=PhoenixPalette.Cream)}
     }
-    OutlinedTextField(group,{group=it.take(120)},label={Text("Exact group title")},singleLine=true)
-    OutlinedButton(enabled=group.isNotBlank()&&group.trim() !in groups,onClick={
-        select(groups+group.trim())
-        group=""
-    }){Text("Add group")}
-    TextButton(onClick={
-        runCatching{ctx.startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))}
-    }){Text("Manage notification access")}
-    if(groups.isNotEmpty())TextButton(onClick={select(emptySet())}){Text("Stop filtering all groups")}
+    Text("WhatsApp groups",color=PhoenixPalette.TextPrimary,style=MaterialTheme.typography.titleSmall)
+    Text("Android grants broad notification access. Phoenix checks exact group titles locally and stores no message body.",
+        color=PhoenixPalette.TextSecondary,style=MaterialTheme.typography.bodySmall)
+    groups.sorted().forEach{title->
+        OutlinedButton(onClick={select(groups-title)}){Text("Remove · $title",color=PhoenixPalette.Amber)}
+    }
+    OutlinedTextField(group,{group=it.take(120)},label={Text("Exact group title")},singleLine=true,
+        colors=OutlinedTextFieldDefaults.colors(
+            focusedBorderColor=PhoenixPalette.Sky,
+            unfocusedBorderColor=PhoenixPalette.Line,
+            focusedLabelColor=PhoenixPalette.Sky,
+            unfocusedLabelColor=PhoenixPalette.TextMuted,
+            focusedTextColor=PhoenixPalette.TextPrimary,
+            unfocusedTextColor=PhoenixPalette.TextPrimary
+        ))
+    androidx.compose.foundation.layout.Row(horizontalArrangement=androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)){
+        OutlinedButton(enabled=group.isNotBlank()&&group.trim() !in groups,onClick={
+            select(groups+group.trim())
+            group=""
+        }){Text("Add group",color=PhoenixPalette.Sky)}
+        if(groups.isNotEmpty())TextButton(onClick={select(emptySet())}){Text("Stop all",color=PhoenixPalette.Amber)}
+    }
 }
 
 @Composable
@@ -219,7 +252,8 @@ class AgendaWorker(ctx:Context,params:WorkerParameters):CoroutineWorker(ctx,para
         val today=rows.filter{it.date==day}
         val due=rows.filter{it.due&&!it.done&&Duration.between(now,LocalDateTime.parse(it.date+"T"+it.time)).toMinutes() in 0L..120L}
         val key=due.joinToString{it.stamp}
-        if(prefs.getString("day",null)==day&&(due.isEmpty()||prefs.getString("due",null)==key))return Result.success()
+        val summaryCovered=ctx.morningPrefs().getBoolean("enabled",false) || prefs.getString("day",null)==day
+        if(summaryCovered&&(due.isEmpty()||prefs.getString("due",null)==key))return Result.success()
         val manager=ctx.getSystemService(NotificationManager::class.java)
         if(!manager.areNotificationsEnabled())return Result.success()
         manager.createNotificationChannel(NotificationChannel("agenda","Study reminders",NotificationManager.IMPORTANCE_DEFAULT))

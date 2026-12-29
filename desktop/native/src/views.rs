@@ -1,0 +1,2220 @@
+use crate::{
+    link,
+    planner::{Action, BarScene, Calendar, Scene, TrajectoryScene},
+    semester::{attendance_stats, estimate, fields, projection, record, COURSES},
+    store::Study,
+    telemetry::{
+        briefing_sections, cockpit_insight, consistency_grid, execution_streak, momentum_curve,
+        next_priority, parse_quick_capture,
+    },
+    theme,
+};
+use chrono::{DateTime, Local};
+
+fn short_name(s: &str, max_chars: usize) -> String {
+    if s.chars().count() <= max_chars {
+        s.to_string()
+    } else {
+        format!(
+            "{}…",
+            s.chars()
+                .take(max_chars.saturating_sub(1))
+                .collect::<String>()
+        )
+    }
+}
+
+pub fn build_shell(
+    cal: &Calendar,
+    s: &mut Scene,
+    active: usize,
+    w: f32,
+    h: f32,
+    study: &Study,
+    now: DateTime<Local>,
+) -> (f32, f32, f32, f32) {
+    use Action::*;
+    let margin = (w * 0.018).clamp(13., 22.);
+    let top_y = 10.;
+    let logo_sz = 21.;
+
+    s.lane = 0;
+    s.logo_box = Some((margin + 2., top_y, logo_sz));
+
+    // Top bar brand & clock (25% scaled)
+    s.label_bold(margin + 29., top_y + 1., 116., 10., theme::TEXT_PRIMARY, "P H O E N I X");
+    s.mono_label(
+        margin + 29.,
+        top_y + 12.,
+        190.,
+        8.2,
+        theme::TEXT_DIM,
+        now.format("%a %d %b  ·  %H:%M").to_string().to_uppercase(),
+    );
+
+    // Top-right status pill + Quick capture trigger
+    let right_x = w - margin;
+    let cta_w = 88.;
+    let sync_w = 132.;
+    let sync_x = right_x - cta_w - 8. - sync_w;
+    let sync_label = if study.online {
+        let st = link::status();
+        if st.contains("Synced") {
+            "● SYNCED · TAILSCALE".to_string()
+        } else {
+            format!("● {}", short_name(&st.to_uppercase(), 18))
+        }
+    } else {
+        "○ LOCAL · DEVICES".to_string()
+    };
+    let sync_color = if study.online {
+        theme::SKY
+    } else {
+        theme::TEXT_SECONDARY
+    };
+    s.card(
+        sync_x,
+        top_y + 1.,
+        sync_w,
+        21.,
+        10.5,
+        theme::GLASS,
+        0.85,
+        if study.online {
+            theme::SKY
+        } else {
+            theme::BORDER
+        },
+        if study.online { 0.34 } else { 0.12 },
+        Tab(4),
+    );
+    s.mono_center(
+        sync_x + 4.,
+        top_y + 1.,
+        sync_w - 8.,
+        21.,
+        8.2,
+        sync_color,
+        sync_label,
+    );
+
+    s.card(
+        right_x - cta_w,
+        top_y + 1.,
+        cta_w,
+        21.,
+        10.5,
+        theme::AMBER,
+        0.16,
+        theme::AMBER,
+        0.48,
+        if active == 0 { FocusCapture } else { Add },
+    );
+    s.bold_center(
+        right_x - cta_w,
+        top_y + 1.,
+        cta_w,
+        21.,
+        8.8,
+        theme::AMBER_CREAM,
+        if active == 0 {
+            "+ Quick Capture"
+        } else {
+            "+ New Block"
+        },
+    );
+
+    s.rect(margin, 40., w - margin * 2., 1., 0., theme::BORDER, 0.08, Idle);
+
+    // Collapsible Left Navigation Rail:
+    // Slim 36px strip stays in normal scene; expanded 196px frosted drawer sits in overlay layer.
+    let rail_x = margin;
+    let rail_y = 48.;
+    let rail_w_collapsed = 36.;
+    let rail_w_expanded = 196.;
+    let rail_h = (h - rail_y - 12.).max(320.);
+
+    s.card(
+        rail_x,
+        rail_y,
+        rail_w_collapsed,
+        rail_h,
+        11.,
+        theme::RAIL,
+        0.86,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+
+    // Expand toggle icon button at top of collapsed rail
+    s.card(
+        rail_x + 5.,
+        rail_y + 6.,
+        26.,
+        26.,
+        8.,
+        theme::SURFACE_ALT,
+        0.90,
+        theme::SKY,
+        0.24,
+        ToggleNav,
+    );
+    s.mdl2_center(
+        rail_x + 5.,
+        rail_y + 6.,
+        26.,
+        26.,
+        11.,
+        theme::TEXT_PRIMARY,
+        "\u{E700}",
+    );
+    s.rect(
+        rail_x + 7.,
+        rail_y + 38.,
+        22.,
+        1.,
+        0.,
+        theme::BORDER,
+        0.08,
+        Idle,
+    );
+
+    let nav_items = [
+        ("1", "Command", "\u{E80F}"),
+        ("2", "Day Timeline", "\u{E787}"),
+        ("3", "S2 Academics", "\u{E8F1}"),
+        ("4", "Briefing", "\u{E72C}"),
+        ("5", "Settings", "\u{E713}"),
+    ];
+
+    let nav_y0 = rail_y + 45.;
+    let nav_step = 30.;
+    let nav_h = 26.;
+    s.nav_anchor = Some((rail_x + 2., nav_y0, nav_step, nav_h));
+
+    for (idx, (_, _, icon)) in nav_items.iter().enumerate() {
+        let ny = nav_y0 + idx as f32 * nav_step;
+        let is_on = idx == active;
+        s.card(
+            rail_x + 5.,
+            ny,
+            26.,
+            nav_h,
+            8.,
+            if is_on {
+                theme::SKY_DEEP
+            } else {
+                theme::BORDER
+            },
+            if is_on { 0.22 } else { 0.0 },
+            if is_on { theme::SKY } else { theme::BORDER },
+            if is_on { 0.36 } else { 0.0 },
+            Tab(idx),
+        );
+        s.mdl2_center(
+            rail_x + 5.,
+            ny,
+            26.,
+            nav_h,
+            11.,
+            if is_on {
+                theme::SKY
+            } else {
+                theme::TEXT_SECONDARY
+            },
+            *icon,
+        );
+    }
+
+    let today = now.date_naive();
+    let streak = execution_streak(study, today);
+    let bottom_y = rail_y + rail_h - 32.;
+    if bottom_y > nav_y0 + 5. * nav_step + 30. {
+        s.card(
+            rail_x + 5.,
+            bottom_y - 28.,
+            26.,
+            22.,
+            7.,
+            theme::SURFACE,
+            0.78,
+            if streak > 0 {
+                theme::AMBER
+            } else {
+                theme::BORDER
+            },
+            if streak > 0 { 0.35 } else { 0.08 },
+            ToggleNav,
+        );
+        s.mono_center(
+            rail_x + 5.,
+            bottom_y - 28.,
+            26.,
+            22.,
+            8.,
+            if streak > 0 {
+                theme::AMBER_CREAM
+            } else {
+                theme::TEXT_DIM
+            },
+            format!("{streak}d"),
+        );
+    }
+    s.card(
+        rail_x + 5.,
+        bottom_y,
+        26.,
+        26.,
+        8.,
+        theme::SURFACE_ALT,
+        0.78,
+        theme::BORDER,
+        0.10,
+        OpenPdfRoot,
+    );
+    s.mdl2_center(
+        rail_x + 5.,
+        bottom_y,
+        26.,
+        26.,
+        10.5,
+        theme::SKY,
+        "\u{E838}",
+    );
+
+    // Build Expanded Frosted Glass Nav Drawer into overlay layer
+    s.nav_drawer = Some((rail_x, rail_y, rail_w_collapsed, rail_w_expanded, rail_h));
+    s.overlay_logo_box = Some((rail_x + 10., rail_y + 9., 18.));
+    s.set_overlay(true);
+
+    s.label_bold(
+        rail_x + 33.,
+        rail_y + 11.,
+        105.,
+        9.8,
+        theme::TEXT_PRIMARY,
+        "P H O E N I X",
+    );
+    s.card(
+        rail_x + rail_w_expanded - 30.,
+        rail_y + 7.,
+        22.,
+        22.,
+        7.,
+        theme::SURFACE_ALT,
+        0.88,
+        theme::BORDER,
+        0.16,
+        ToggleNav,
+    );
+    s.mdl2_center(
+        rail_x + rail_w_expanded - 30.,
+        rail_y + 7.,
+        22.,
+        22.,
+        9.5,
+        theme::TEXT_SECONDARY,
+        "\u{E76B}",
+    );
+
+    s.rect(
+        rail_x + 10.,
+        rail_y + 37.,
+        rail_w_expanded - 20.,
+        1.,
+        0.,
+        theme::BORDER,
+        0.09,
+        Idle,
+    );
+
+    let ov_nav_y0 = rail_y + 45.;
+    s.overlay_nav_anchor = Some((rail_x + 5., ov_nav_y0, nav_step, nav_h));
+    for (idx, (key, title, icon)) in nav_items.iter().enumerate() {
+        let ny = ov_nav_y0 + idx as f32 * nav_step;
+        let is_on = idx == active;
+        s.card(
+            rail_x + 9.,
+            ny,
+            rail_w_expanded - 18.,
+            nav_h,
+            8.,
+            if is_on {
+                theme::SKY_DEEP
+            } else {
+                theme::BORDER
+            },
+            if is_on { 0.22 } else { 0.0 },
+            if is_on { theme::SKY } else { theme::BORDER },
+            if is_on { 0.38 } else { 0.0 },
+            Tab(idx),
+        );
+        s.mdl2_center(
+            rail_x + 14.,
+            ny,
+            18.,
+            nav_h,
+            10.5,
+            if is_on {
+                theme::SKY
+            } else {
+                theme::TEXT_SECONDARY
+            },
+            *icon,
+        );
+        if is_on {
+            s.label_bold(
+                rail_x + 36.,
+                ny + 6.,
+                rail_w_expanded - 66.,
+                10.,
+                theme::TEXT_PRIMARY,
+                *title,
+            );
+        } else {
+            s.label(
+                rail_x + 36.,
+                ny + 6.,
+                rail_w_expanded - 66.,
+                10.,
+                theme::TEXT_SECONDARY,
+                *title,
+            );
+        }
+        s.mono_right(
+            rail_x + 36.,
+            ny + 7.,
+            rail_w_expanded - 52.,
+            8.,
+            if is_on { theme::SKY } else { theme::TEXT_DIM },
+            *key,
+        );
+    }
+
+    // Compact 28D Consistency Matrix inside expanded drawer
+    let grid_top = ov_nav_y0 + 5. * nav_step + 8.;
+    s.rect(
+        rail_x + 11.,
+        grid_top - 4.,
+        rail_w_expanded - 22.,
+        1.,
+        0.,
+        theme::BORDER,
+        0.08,
+        Idle,
+    );
+    s.mono_label(
+        rail_x + 11.,
+        grid_top + 4.,
+        rail_w_expanded - 70.,
+        8.,
+        theme::TEXT_DIM,
+        "28D GRID",
+    );
+    s.mono_right(
+        rail_x + 11.,
+        grid_top + 4.,
+        rail_w_expanded - 22.,
+        8.,
+        if streak > 0 {
+            theme::AMBER_CREAM
+        } else {
+            theme::TEXT_DIM
+        },
+        format!("{streak}d streak"),
+    );
+
+    let cells = consistency_grid(study, today);
+    let g_pad = 12.;
+    let usable_g = rail_w_expanded - g_pad * 2.;
+    let col_step = usable_g / 7.;
+    let cell_sz = (col_step - 4.5).clamp(11., 15.);
+    let row_step = cell_sz + 4.;
+    let gx0 = rail_x + g_pad + (col_step - cell_sz) * 0.5;
+    let gy0 = grid_top + 20.;
+    let mut active_days = 0usize;
+
+    for (idx, cell) in cells.iter().enumerate() {
+        let col = (idx % 7) as f32;
+        let row = (idx / 7) as f32;
+        let cx = gx0 + col * col_step;
+        let cy = gy0 + row * row_step;
+        if cell.score > 0.01 {
+            active_days += 1;
+        }
+        let (fill, alpha, bc, ba) = if cell.score >= 0.72 {
+            (theme::AMBER, 0.88, theme::AMBER_CREAM, 0.65)
+        } else if cell.score >= 0.35 {
+            (theme::SKY, 0.72, theme::SKY, 0.55)
+        } else if cell.score > 0.01 {
+            (theme::SKY_BRIGHT, 0.32, theme::SKY, 0.30)
+        } else {
+            (theme::BORDER, 0.04, theme::BORDER, 0.10)
+        };
+        s.card(
+            cx,
+            cy,
+            cell_sz,
+            cell_sz,
+            3.8,
+            fill,
+            alpha,
+            if cell.is_today { theme::CREAM } else { bc },
+            if cell.is_today { 0.92 } else { ba },
+            DateJump(cell.date),
+        );
+    }
+
+    let after_grid = gy0 + 4. * row_step + 4.;
+    s.mono_label(
+        rail_x + 11.,
+        after_grid,
+        rail_w_expanded - 22.,
+        7.8,
+        theme::TEXT_DIM,
+        format!("{active_days}/28 active days"),
+    );
+
+    // Synced PDFs inside expanded drawer
+    let pdf_top = after_grid + 18.;
+    let rail_bottom = rail_y + rail_h - 10.;
+    if rail_bottom - pdf_top >= 58. {
+        s.rect(
+            rail_x + 11.,
+            pdf_top - 4.,
+            rail_w_expanded - 22.,
+            1.,
+            0.,
+            theme::BORDER,
+            0.08,
+            Idle,
+        );
+        s.mono_label(
+            rail_x + 11.,
+            pdf_top + 4.,
+            rail_w_expanded - 68.,
+            8.,
+            theme::TEXT_DIM,
+            "SYNCED PDFS",
+        );
+        s.card(
+            rail_x + rail_w_expanded - 52.,
+            pdf_top + 1.,
+            41.,
+            16.,
+            8.,
+            theme::SURFACE_ALT,
+            0.85,
+            theme::BORDER,
+            0.14,
+            OpenPdfRoot,
+        );
+        s.mono_center(
+            rail_x + rail_w_expanded - 52.,
+            pdf_top + 1.,
+            41.,
+            16.,
+            7.8,
+            theme::SKY,
+            "Folder",
+        );
+
+        let mut py = pdf_top + 22.;
+        if cal.pdfs.is_empty() {
+            s.wrapped(
+                rail_x + 11.,
+                py,
+                rail_w_expanded - 22.,
+                32.,
+                8.5,
+                theme::TEXT_DIM,
+                "Drop PDFs into Documents\\Phoenix",
+            );
+        } else {
+            for (pi, pdf) in cal.pdfs.iter().enumerate() {
+                if py + 22. > rail_bottom {
+                    break;
+                }
+                s.card(
+                    rail_x + 10.,
+                    py,
+                    rail_w_expanded - 20.,
+                    20.,
+                    6.,
+                    theme::SURFACE,
+                    0.78,
+                    theme::BORDER,
+                    0.10,
+                    OpenPdf(pi),
+                );
+                s.mono_label(
+                    rail_x + 16.,
+                    py + 4.,
+                    rail_w_expanded - 32.,
+                    8.,
+                    theme::SKY,
+                    short_name(&pdf.name, 22),
+                );
+                py += 24.;
+            }
+        }
+    }
+
+    s.set_overlay(false);
+
+    let gap = 10.;
+    let mx = rail_x + rail_w_collapsed + gap;
+    let mw = (w - mx - margin).max(300.);
+    (mx, rail_y, mw, rail_h)
+}
+
+pub fn build_command(
+    cal: &Calendar,
+    s: &mut Scene,
+    bounds: (f32, f32, f32, f32),
+    study: &Study,
+    now: DateTime<Local>,
+) {
+    use Action::*;
+    let (mx, my, mw, mh) = bounds;
+    let gap = 10.;
+    let arena_w = (mw * 0.58).clamp(320., 640.);
+    let runway_x = mx + arena_w + gap;
+    let runway_w = (mw - arena_w - gap).max(190.);
+
+    let today = now.date_naive();
+    let budget = study.effective_focus_minutes();
+    let (hero_idx, tight_gap, ordered) = next_priority(&study.agenda, now, budget);
+
+    s.lane = 1;
+
+    // 1. Quick Capture Bar (25% scaled)
+    let cap_h = 35.;
+    let cap_active = cal.capture_active;
+    s.card(
+        mx,
+        my,
+        arena_w,
+        cap_h,
+        10.5,
+        theme::SURFACE,
+        0.92,
+        if cap_active {
+            theme::SKY_BRIGHT
+        } else {
+            theme::BORDER
+        },
+        if cap_active { 0.65 } else { 0.12 },
+        FocusCapture,
+    );
+
+    if cap_active {
+        let preview = parse_quick_capture(&cal.capture_text, today);
+        let badge_w = if preview.is_some() { 94. } else { 58. };
+        let typed = if cal.capture_text.is_empty() {
+            "│".to_string()
+        } else {
+            let max_c = ((arena_w - badge_w - 24.) / 6.).max(14.) as usize;
+            let tail: String = cal
+                .capture_text
+                .chars()
+                .rev()
+                .take(max_c)
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .collect();
+            format!("{tail}│")
+        };
+        s.label(
+            mx + 11.,
+            my + 10.,
+            arena_w - badge_w - 18.,
+            10.,
+            theme::TEXT_PRIMARY,
+            typed,
+        );
+        if let Some(p) = preview {
+            let tag = if p.time.is_empty() {
+                p.date.clone()
+            } else {
+                format!("{} {}", &p.date[5..], p.time)
+            };
+            s.card(
+                mx + arena_w - badge_w - 5.,
+                my + 6.,
+                badge_w,
+                22.,
+                7.,
+                theme::SKY_DEEP,
+                0.24,
+                theme::SKY,
+                0.45,
+                SubmitCapture,
+            );
+            s.mono_center(
+                mx + arena_w - badge_w - 5.,
+                my + 6.,
+                badge_w,
+                22.,
+                8.,
+                theme::AMBER_CREAM,
+                format!("Save {tag}"),
+            );
+        } else {
+            s.mono_right(
+                mx + arena_w - badge_w - 8.,
+                my + 11.,
+                badge_w,
+                8.2,
+                theme::TEXT_DIM,
+                "ENTER / ESC",
+            );
+        }
+    } else {
+        s.label(
+            mx + 11.,
+            my + 10.,
+            arena_w - 82.,
+            9.8,
+            theme::TEXT_DIM,
+            "Quick capture: \"it lab 4pm tomorrow\" — Enter",
+        );
+        s.mono_right(
+            mx + arena_w - 72.,
+            my + 11.,
+            60.,
+            8.,
+            theme::SKY,
+            "[/] TYPE",
+        );
+    }
+
+    // 2. Hero Priority Block + Live Lock-In Tunnel (~0.75x)
+    let hero_y = my + cap_h + gap;
+    let hero_h = 168.;
+    let lock_on = cal.lock_running;
+    s.card(
+        mx,
+        hero_y,
+        arena_w,
+        hero_h,
+        13.5,
+        theme::HERO_CARD,
+        0.95,
+        if lock_on {
+            theme::AMBER
+        } else {
+            theme::SKY
+        },
+        if lock_on { 0.48 } else { 0.28 },
+        Idle,
+    );
+
+    let active_entry = cal
+        .lock_target_id
+        .as_ref()
+        .and_then(|id| {
+            study
+                .agenda
+                .entries
+                .iter()
+                .enumerate()
+                .find(|(_, e)| &e.id == id)
+        })
+        .or_else(|| hero_idx.map(|i| (i, &study.agenda.entries[i])));
+
+    let eyebrow = if lock_on {
+        if cal.lock_paused {
+            "LOCK-IN PAUSED"
+        } else {
+            "LOCK-IN ACTIVE"
+        }
+    } else if active_entry.is_some() {
+        "NEXT PRIORITY BLOCK"
+    } else {
+        "CLEAR DECK"
+    };
+    s.mono_label(
+        mx + 14.,
+        hero_y + 11.,
+        arena_w * 0.55,
+        8.,
+        if lock_on {
+            theme::AMBER
+        } else {
+            theme::SKY
+        },
+        eyebrow,
+    );
+
+    if let Some(gap_mins) = tight_gap {
+        s.mono_right(
+            mx + 14.,
+            hero_y + 11.,
+            arena_w - 28.,
+            8.,
+            theme::AMBER_CREAM,
+            format!("{gap_mins}m WINDOW"),
+        );
+    } else if let Some((_, e)) = active_entry {
+        let meta = if !e.subject.is_empty() {
+            e.subject.clone()
+        } else if !e.kind.is_empty() {
+            e.kind.to_uppercase()
+        } else {
+            "FOCUS".to_string()
+        };
+        s.mono_right(
+            mx + 14.,
+            hero_y + 11.,
+            arena_w - 28.,
+            8.,
+            theme::TEXT_SECONDARY,
+            meta,
+        );
+    }
+
+    if lock_on {
+        let rem = cal.lock_remaining_secs();
+        let mins = rem / 60;
+        let secs = rem % 60;
+        let title_str = active_entry
+            .map(|(_, e)| short_name(&e.title, 48))
+            .unwrap_or_else(|| format!("{budget}m Deep Focus Block"));
+        s.label_bold(
+            mx + 14.,
+            hero_y + 29.,
+            arena_w - 28.,
+            12.,
+            theme::TEXT_PRIMARY,
+            title_str,
+        );
+        s.mono_label(
+            mx + 14.,
+            hero_y + 50.,
+            arena_w - 28.,
+            28.,
+            if rem == 0 {
+                theme::MINT
+            } else {
+                theme::AMBER_CREAM
+            },
+            if rem == 0 {
+                "00:00  DONE".to_string()
+            } else {
+                format!("{mins:02}:{secs:02}")
+            },
+        );
+        s.bars.push(BarScene {
+            x: mx + 14.,
+            y: hero_y + 92.,
+            w: arena_w - 28.,
+            h: 6.,
+            ratio: cal.lock_progress(),
+            color: if rem == 0 {
+                theme::MINT
+            } else {
+                theme::AMBER
+            },
+            track_color: theme::BORDER,
+        });
+
+        let btn_y = hero_y + hero_h - 38.;
+        let finish_w = (arena_w - 40.) * 0.48;
+        let pause_w = (arena_w - 40.) * 0.28;
+        let cancel_w = arena_w - 40. - finish_w - pause_w;
+        s.card(
+            mx + 14.,
+            btn_y,
+            finish_w,
+            26.,
+            13.,
+            theme::MINT,
+            0.92,
+            theme::MINT,
+            0.65,
+            FinishLock,
+        );
+        s.bold_center(
+            mx + 14.,
+            btn_y,
+            finish_w,
+            26.,
+            9.5,
+            theme::BG,
+            "✓ Complete & Log",
+        );
+        s.button(
+            mx + 14. + finish_w + 6.,
+            btn_y,
+            pause_w,
+            26.,
+            if cal.lock_paused { "Resume" } else { "Pause" },
+            ToggleLockPause,
+            false,
+        );
+        s.button(
+            mx + 14. + finish_w + pause_w + 12.,
+            btn_y,
+            cancel_w,
+            26.,
+            "Cancel",
+            CancelLock,
+            false,
+        );
+    } else if let Some((h_idx, e)) = active_entry {
+        s.wrapped(
+            mx + 14.,
+            hero_y + 28.,
+            arena_w - 28.,
+            40.,
+            15.,
+            theme::TEXT_PRIMARY,
+            &e.title,
+        );
+        let due_str = if e.time.is_empty() {
+            e.date.clone()
+        } else {
+            format!("{} · {}", e.date, e.time)
+        };
+        let matching_pdf = if !e.subject.is_empty() {
+            cal.pdfs
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.code.eq_ignore_ascii_case(&e.subject))
+        } else {
+            None
+        };
+        if let Some((pdf_idx, pdf)) = matching_pdf {
+            s.mono_label(
+                mx + 14.,
+                hero_y + 73.,
+                arena_w * 0.45,
+                8.8,
+                theme::TEXT_SECONDARY,
+                due_str,
+            );
+            let pw = (arena_w * 0.48).min(150.);
+            s.card(
+                mx + arena_w - 14. - pw,
+                hero_y + 70.,
+                pw,
+                18.,
+                9.,
+                theme::SURFACE_ALT,
+                0.88,
+                theme::SKY,
+                0.30,
+                OpenPdf(pdf_idx),
+            );
+            s.mono_center(
+                mx + arena_w - 14. - pw + 4.,
+                hero_y + 70.,
+                pw - 8.,
+                18.,
+                7.8,
+                theme::SKY,
+                format!("PDF: {} ↗", short_name(&pdf.name, 16)),
+            );
+        } else {
+            s.mono_label(
+                mx + 14.,
+                hero_y + 73.,
+                arena_w - 28.,
+                8.8,
+                theme::TEXT_SECONDARY,
+                due_str,
+            );
+        }
+
+        let chip_y = hero_y + 96.;
+        let cw = 36.;
+        for (ci, mins) in [15u16, 25, 45, 60].into_iter().enumerate() {
+            let cx = mx + 14. + ci as f32 * (cw + 5.);
+            let selected = budget == mins;
+            s.card(
+                cx,
+                chip_y,
+                cw,
+                18.,
+                9.,
+                if selected {
+                    theme::AMBER
+                } else {
+                    theme::SURFACE_ALT
+                },
+                if selected { 0.22 } else { 0.72 },
+                if selected {
+                    theme::AMBER
+                } else {
+                    theme::BORDER
+                },
+                if selected { 0.58 } else { 0.10 },
+                Budget(mins),
+            );
+            s.mono_center(
+                cx,
+                chip_y,
+                cw,
+                18.,
+                8.2,
+                if selected {
+                    theme::AMBER_CREAM
+                } else {
+                    theme::TEXT_SECONDARY
+                },
+                format!("{mins}m"),
+            );
+        }
+
+        let btn_y = hero_y + hero_h - 38.;
+        let start_w = ((arena_w - 40.) * 0.48).max(115.);
+        let done_w = ((arena_w - 40.) * 0.29).max(62.);
+        let edit_w = (arena_w - 40. - start_w - done_w).max(46.);
+        s.button(
+            mx + 14.,
+            btn_y,
+            start_w,
+            26.,
+            &format!("▶ Enter Lock-In ({budget}m)"),
+            StartLock,
+            true,
+        );
+        s.button(
+            mx + 14. + start_w + 6.,
+            btn_y,
+            done_w,
+            26.,
+            "✓ Done",
+            ToggleTodayDone(h_idx),
+            false,
+        );
+        s.button(
+            mx + 14. + start_w + done_w + 12.,
+            btn_y,
+            edit_w,
+            26.,
+            "Edit",
+            Edit(h_idx),
+            false,
+        );
+    } else {
+        s.label_bold(
+            mx + 14.,
+            hero_y + 32.,
+            arena_w - 28.,
+            15.,
+            theme::TEXT_PRIMARY,
+            "Everything urgent is clear",
+        );
+        s.wrapped(
+            mx + 14.,
+            hero_y + 56.,
+            arena_w - 28.,
+            34.,
+            9.8,
+            theme::TEXT_SECONDARY,
+            "Capture a session above or launch an untethered deep focus sprint.",
+        );
+        let btn_y = hero_y + hero_h - 38.;
+        s.button(
+            mx + 14.,
+            btn_y,
+            134.,
+            26.,
+            &format!("▶ Start {budget}m Focus"),
+            StartLock,
+            true,
+        );
+        s.button(mx + 156., btn_y, 96., 26., "+ Schedule", Add, false);
+    }
+
+    // 3. 7-Day Execution Trajectory Curve Card (~0.75x)
+    let traj_y = hero_y + hero_h + gap;
+    let traj_h = (my + mh - traj_y).max(140.);
+    s.card(
+        mx,
+        traj_y,
+        arena_w,
+        traj_h,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+
+    let curve_pts = momentum_curve(study, today);
+    let today_pct = curve_pts
+        .last()
+        .map(|d| (d.score * 100.).round() as i32)
+        .unwrap_or(0);
+    s.mono_label(
+        mx + 14.,
+        traj_y + 11.,
+        arena_w * 0.68,
+        8.,
+        theme::TEXT_DIM,
+        "7-DAY EXECUTION TRAJECTORY",
+    );
+    s.mono_right(
+        mx + 14.,
+        traj_y + 11.,
+        arena_w - 28.,
+        8.,
+        theme::SKY,
+        format!("TODAY {today_pct}%"),
+    );
+
+    let graph_y = traj_y + 26.;
+    let graph_h = (traj_h - 70.).max(64.);
+    let scores: Vec<f32> = curve_pts.iter().map(|d| d.score).collect();
+    let labels: Vec<String> = curve_pts.iter().map(|d| d.label.clone()).collect();
+    s.curves.push(TrajectoryScene {
+        x: mx + 10.,
+        y: graph_y,
+        w: arena_w - 20.,
+        h: graph_h,
+        scores,
+        labels: labels.clone(),
+    });
+
+    let n_lbl = labels.len().max(1);
+    let lbl_w = (arena_w - 32.) / (n_lbl - 1).max(1) as f32;
+    for (li, lbl) in labels.iter().enumerate() {
+        let lx = mx + 16. + li as f32 * lbl_w - 8.;
+        let is_today = li + 1 == n_lbl;
+        s.mono_center(
+            lx,
+            graph_y + graph_h - 14.,
+            16.,
+            12.,
+            7.8,
+            if is_today {
+                theme::AMBER_CREAM
+            } else {
+                theme::TEXT_DIM
+            },
+            lbl,
+        );
+    }
+
+    let insight = cockpit_insight(study, now);
+    s.wrapped(
+        mx + 14.,
+        traj_y + traj_h - 35.,
+        arena_w - 28.,
+        28.,
+        9.2,
+        theme::AMBER_CREAM,
+        insight,
+    );
+
+    // 4. Right Runway: Upcoming Today + S2 Attendance Watch (~0.75x)
+    let up_h = (mh * 0.45).clamp(165., 260.);
+    s.card(
+        runway_x,
+        my,
+        runway_w,
+        up_h,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        runway_x + 12.,
+        my + 11.,
+        runway_w - 70.,
+        8.,
+        theme::TEXT_DIM,
+        "UPCOMING TODAY",
+    );
+    s.card(
+        runway_x + runway_w - 60.,
+        my + 8.,
+        48.,
+        17.,
+        8.5,
+        theme::SURFACE_ALT,
+        0.85,
+        theme::BORDER,
+        0.12,
+        Tab(1),
+    );
+    s.mono_center(
+        runway_x + runway_w - 60.,
+        my + 8.,
+        48.,
+        17.,
+        7.8,
+        theme::SKY,
+        "Timeline",
+    );
+
+    let today_iso = today.to_string();
+    let mut list_indices: Vec<usize> = ordered.clone();
+    for (idx, e) in study.agenda.entries.iter().enumerate() {
+        if e.date == today_iso
+            && e.done
+            && !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday")
+            && !list_indices.contains(&idx)
+        {
+            list_indices.push(idx);
+        }
+    }
+
+    let mut uy = my + 31.;
+    if list_indices.is_empty() {
+        s.wrapped(
+            runway_x + 12.,
+            uy + 8.,
+            runway_w - 24.,
+            36.,
+            9.5,
+            theme::TEXT_DIM,
+            "No pending blocks yet. Capture a task or open Day Timeline.",
+        );
+    } else {
+        for idx in list_indices {
+            if uy + 33. > my + up_h - 8. {
+                break;
+            }
+            let e = &study.agenda.entries[idx];
+            s.card(
+                runway_x + 10.,
+                uy,
+                runway_w - 20.,
+                31.,
+                8.,
+                theme::SURFACE,
+                if e.done { 0.45 } else { 0.84 },
+                if !e.done
+                    && matches!(
+                        e.kind.as_str(),
+                        "deadline" | "exam" | "submission" | "assignment"
+                    )
+                {
+                    theme::AMBER
+                } else {
+                    theme::BORDER
+                },
+                if e.done { 0.06 } else { 0.14 },
+                Edit(idx),
+            );
+            s.label(
+                runway_x + 17.,
+                uy + 4.,
+                runway_w - 56.,
+                9.4,
+                if e.done {
+                    theme::TEXT_DIM
+                } else {
+                    theme::TEXT_PRIMARY
+                },
+                short_name(&e.title, 34),
+            );
+            let sub = format!(
+                "{}{}",
+                if e.date == today_iso {
+                    "Today".to_string()
+                } else {
+                    e.date.get(5..).unwrap_or(&e.date).to_string()
+                },
+                if e.time.is_empty() {
+                    String::new()
+                } else {
+                    format!(" · {}", e.time)
+                }
+            );
+            s.mono_label(
+                runway_x + 17.,
+                uy + 17.,
+                runway_w - 56.,
+                7.6,
+                theme::TEXT_DIM,
+                sub,
+            );
+            s.card(
+                runway_x + runway_w - 34.,
+                uy + 6.,
+                19.,
+                19.,
+                9.5,
+                if e.done {
+                    theme::SKY_BRIGHT
+                } else {
+                    theme::BORDER
+                },
+                if e.done { 0.90 } else { 0.07 },
+                if e.done { theme::SKY } else { theme::BORDER },
+                if e.done { 0.55 } else { 0.18 },
+                ToggleTodayDone(idx),
+            );
+            s.bold_center(
+                runway_x + runway_w - 34.,
+                uy + 6.,
+                19.,
+                19.,
+                9.,
+                if e.done {
+                    theme::BG
+                } else {
+                    theme::TEXT_SECONDARY
+                },
+                if e.done { "✓" } else { "" },
+            );
+            uy += 35.;
+        }
+    }
+
+    // 5. Right Runway Bottom: S2 Attendance Watch (~0.75x compact rows)
+    let s2_y = my + up_h + gap;
+    let s2_h = (my + mh - s2_y).max(150.);
+    s.card(
+        runway_x,
+        s2_y,
+        runway_w,
+        s2_h,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        runway_x + 12.,
+        s2_y + 11.,
+        runway_w - 66.,
+        8.,
+        theme::TEXT_DIM,
+        "S2 ATTENDANCE WATCH",
+    );
+    s.card(
+        runway_x + runway_w - 56.,
+        s2_y + 8.,
+        44.,
+        17.,
+        8.5,
+        theme::SURFACE_ALT,
+        0.85,
+        theme::BORDER,
+        0.12,
+        Tab(2),
+    );
+    s.mono_center(
+        runway_x + runway_w - 56.,
+        s2_y + 8.,
+        44.,
+        17.,
+        7.8,
+        theme::SKY,
+        "All S2",
+    );
+
+    let mut ranked_s2: Vec<(i32, usize, Option<crate::semester::AttendanceStats>)> = COURSES
+        .iter()
+        .enumerate()
+        .map(|(idx, _)| {
+            let st = attendance_stats(&study.agenda.entries, idx);
+            let sort_key = match &st {
+                Some(v) if v.gap > 0 => -1000 - v.gap,
+                Some(v) => v.safe_hours,
+                None => 5000 + idx as i32,
+            };
+            (sort_key, idx, st)
+        })
+        .collect();
+    ranked_s2.sort_by_key(|r| (r.0, r.1));
+
+    let mut sy = s2_y + 32.;
+    for (_, idx, st) in ranked_s2 {
+        if sy + 30. > s2_y + s2_h - 8. {
+            break;
+        }
+        let c = &COURSES[idx];
+        s.card(
+            runway_x + 10.,
+            sy,
+            runway_w - 20.,
+            29.,
+            7.5,
+            theme::SURFACE,
+            0.78,
+            theme::BORDER,
+            0.09,
+            SelectCourse(idx),
+        );
+        s.label(
+            runway_x + 17.,
+            sy + 4.,
+            runway_w - 86.,
+            9.,
+            theme::TEXT_PRIMARY,
+            short_name(c.1, 24),
+        );
+
+        let (pct_str, bar_color, ratio) = match st {
+            Some(v) => {
+                let col = if v.gap > 0 {
+                    theme::CORAL
+                } else if v.safe_hours <= 1 {
+                    theme::AMBER
+                } else {
+                    theme::MINT
+                };
+                let tag = if v.gap > 0 {
+                    format!("{:.0}% (-{}h)", v.percent, v.gap)
+                } else {
+                    format!("{:.0}% (+{}h)", v.percent, v.safe_hours)
+                };
+                (tag, col, (v.percent as f32 / 100.).clamp(0., 1.))
+            }
+            None => ("No log".to_string(), theme::TEXT_DIM, 0.),
+        };
+        s.mono_right(
+            runway_x + 17.,
+            sy + 5.,
+            runway_w - 34.,
+            8.,
+            bar_color,
+            pct_str,
+        );
+        s.bars.push(BarScene {
+            x: runway_x + 17.,
+            y: sy + 20.,
+            w: runway_w - 34.,
+            h: 3.5,
+            ratio,
+            color: bar_color,
+            track_color: theme::BORDER,
+        });
+        sy += 33.;
+    }
+}
+
+pub fn build_academics(
+    cal: &Calendar,
+    s: &mut Scene,
+    bounds: (f32, f32, f32, f32),
+    study: &Study,
+) {
+    use Action::*;
+    let (mx, my, mw, mh) = bounds;
+    let gap = 10.;
+    let list_w = (mw * 0.36).clamp(180., 280.);
+    let detail_x = mx + list_w + gap;
+    let detail_w = (mw - list_w - gap).max(240.);
+
+    s.lane = 1;
+
+    // Left panel: All 8 S2 subjects (25% scaled)
+    s.card(
+        mx,
+        my,
+        list_w,
+        mh,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        mx + 12.,
+        my + 11.,
+        list_w - 24.,
+        8.,
+        theme::TEXT_DIM,
+        "AISAT · CSE 2026 / S2",
+    );
+
+    let mut cy = my + 29.;
+    let row_h = ((mh - 39.) / 8. - 4.5).clamp(32., 48.);
+    for (idx, course) in COURSES.iter().enumerate() {
+        let selected = cal.s2_selected == idx;
+        let st = attendance_stats(&study.agenda.entries, idx);
+        s.card(
+            mx + 9.,
+            cy,
+            list_w - 18.,
+            row_h,
+            9.,
+            if selected {
+                theme::SKY_DEEP
+            } else {
+                theme::SURFACE
+            },
+            if selected { 0.22 } else { 0.80 },
+            if selected {
+                theme::SKY
+            } else {
+                theme::BORDER
+            },
+            if selected { 0.45 } else { 0.09 },
+            SelectCourse(idx),
+        );
+        s.label_bold(
+            mx + 16.,
+            cy + 5.,
+            list_w - 72.,
+            9.5,
+            theme::TEXT_PRIMARY,
+            short_name(course.1, 24),
+        );
+        s.mono_label(
+            mx + 16.,
+            cy + 18.,
+            list_w - 72.,
+            7.6,
+            theme::TEXT_DIM,
+            format!("{} · {}cr", course.0, course.2.max(1)),
+        );
+        let (badge, col) = match st {
+            Some(v) => (
+                format!("{:.0}%", v.percent),
+                if v.gap > 0 {
+                    theme::CORAL
+                } else if v.safe_hours <= 1 {
+                    theme::AMBER
+                } else {
+                    theme::MINT
+                },
+            ),
+            None => ("—".to_string(), theme::TEXT_DIM),
+        };
+        s.mono_right(mx + 16., cy + 9., list_w - 32., 9., col, badge);
+        cy += row_h + 4.5;
+    }
+
+    // Right panel: Selected Course Detail
+    let idx = cal.s2_selected.min(COURSES.len() - 1);
+    let course = &COURSES[idx];
+    let saved_entry = record(&study.agenda.entries, idx);
+    let v = fields(saved_entry);
+    let st = attendance_stats(&study.agenda.entries, idx);
+    let (status, gp) = estimate(idx, &v).unwrap_or_else(|e| (e.into(), None));
+    let sgpa_str = projection(&study.agenda.entries, idx, &v);
+
+    s.card(
+        detail_x,
+        my,
+        detail_w,
+        mh,
+        13.5,
+        theme::HERO_CARD,
+        0.92,
+        theme::SKY,
+        0.22,
+        Idle,
+    );
+
+    s.mono_label(
+        detail_x + 15.,
+        my + 12.,
+        detail_w - 30.,
+        8.2,
+        theme::SKY,
+        format!("{}  ·  {} CREDITS  ·  CIA / {}", course.0, course.2.max(1), course.3),
+    );
+    s.wrapped(
+        detail_x + 15.,
+        my + 29.,
+        detail_w - 30.,
+        38.,
+        14.5,
+        theme::TEXT_PRIMARY,
+        course.1,
+    );
+    if !v[0].is_empty() {
+        s.mono_label(
+            detail_x + 15.,
+            my + 70.,
+            detail_w - 30.,
+            8.2,
+            theme::AMBER_CREAM,
+            format!("FACULTY: {}", v[0]),
+        );
+    }
+
+    let att_y = my + 90.;
+    s.card(
+        detail_x + 15.,
+        att_y,
+        detail_w - 30.,
+        104.,
+        10.5,
+        theme::SURFACE,
+        0.88,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        detail_x + 25.,
+        att_y + 9.,
+        detail_w - 50.,
+        8.,
+        theme::TEXT_DIM,
+        "ATTENDANCE STATUS (75% THRESHOLD)",
+    );
+
+    let (pct_big, counts_line, ratio, bar_col) = match st {
+        Some(stats) => {
+            let c = if stats.gap > 0 {
+                theme::CORAL
+            } else if stats.safe_hours <= 1 {
+                theme::AMBER
+            } else {
+                theme::MINT
+            };
+            (
+                format!("{:.1}%", stats.percent),
+                format!(
+                    "{}/{}h attended  ({}h duty)  ·  {}",
+                    stats.attended,
+                    stats.total,
+                    stats.duty,
+                    if stats.gap > 0 {
+                        format!("Need +{}h", stats.gap)
+                    } else {
+                        format!("Safe +{}h", stats.safe_hours)
+                    }
+                ),
+                (stats.percent as f32 / 100.).clamp(0., 1.),
+                c,
+            )
+        }
+        None => ("—".to_string(), status, 0., theme::TEXT_SECONDARY),
+    };
+    s.mono_label(detail_x + 25., att_y + 24., 120., 19., bar_col, pct_big);
+    s.mono_label(
+        detail_x + 25.,
+        att_y + 50.,
+        detail_w - 50.,
+        8.6,
+        theme::TEXT_SECONDARY,
+        counts_line,
+    );
+    s.bars.push(BarScene {
+        x: detail_x + 25.,
+        y: att_y + 66.,
+        w: detail_w - 50.,
+        h: 5.2,
+        ratio,
+        color: bar_col,
+        track_color: theme::BORDER,
+    });
+
+    let btn_w = ((detail_w - 60.) / 2.).max(78.);
+    s.button(
+        detail_x + 25.,
+        att_y + 76.,
+        btn_w,
+        21.,
+        "+1 Attended",
+        AttendDelta(idx, 1, 1),
+        true,
+    );
+    s.button(
+        detail_x + 35. + btn_w,
+        att_y + 76.,
+        btn_w,
+        21.,
+        "+1 Missed",
+        AttendDelta(idx, 0, 1),
+        false,
+    );
+
+    let marks_y = att_y + 114.;
+    s.card(
+        detail_x + 15.,
+        marks_y,
+        detail_w - 30.,
+        82.,
+        10.5,
+        theme::SURFACE,
+        0.88,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        detail_x + 25.,
+        marks_y + 9.,
+        detail_w - 50.,
+        8.,
+        theme::TEXT_DIM,
+        "MARKS & PROJECTED GRADE",
+    );
+    let cia_txt = if v[4].is_empty() { "—" } else { &v[4] };
+    let ese_txt = if v[5].is_empty() { "—" } else { &v[5] };
+    let gp_txt = gp.map_or("—".to_string(), |g| format!("{g:.1}"));
+    s.mono_label(
+        detail_x + 25.,
+        marks_y + 28.,
+        detail_w - 50.,
+        11.,
+        theme::AMBER_CREAM,
+        format!(
+            "CIA {cia_txt}/{}   ·   ESE {ese_txt}/{}   ·   GP {gp_txt}",
+            course.3,
+            100 - course.3
+        ),
+    );
+    s.mono_label(
+        detail_x + 25.,
+        marks_y + 51.,
+        detail_w - 50.,
+        9.,
+        theme::SKY,
+        sgpa_str,
+    );
+
+    let act_y = marks_y + 92.;
+    let half_w = (detail_w - 38.) * 0.5;
+    s.button(
+        detail_x + 15.,
+        act_y,
+        half_w,
+        27.,
+        "Edit Hours & Marks",
+        CoursePage(idx),
+        false,
+    );
+    s.button(
+        detail_x + 23. + half_w,
+        act_y,
+        half_w,
+        27.,
+        "Open Course PDFs",
+        CourseFiles(idx),
+        false,
+    );
+
+    if !cal.note.is_empty() {
+        s.mono_label(
+            detail_x + 15.,
+            my + mh - 22.,
+            detail_w - 30.,
+            8.5,
+            theme::AMBER_CREAM,
+            &cal.note,
+        );
+    }
+}
+
+pub fn build_briefing(
+    cal: &Calendar,
+    s: &mut Scene,
+    bounds: (f32, f32, f32, f32),
+    study: &Study,
+    now: DateTime<Local>,
+) {
+    use Action::*;
+    let (mx, my, mw, mh) = bounds;
+    let gap = 10.;
+    let left_w = (mw * 0.62).clamp(280., 580.);
+    let right_x = mx + left_w + gap;
+    let right_w = (mw - left_w - gap).max(190.);
+
+    s.lane = 1;
+
+    // Left: Daily Briefing
+    s.card(
+        mx,
+        my,
+        left_w,
+        mh,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(mx + 14., my + 12., left_w - 28., 8., theme::AMBER, "DAILY BRIEFING");
+    s.label_bold(
+        mx + 14.,
+        my + 27.,
+        left_w - 28.,
+        15.,
+        theme::TEXT_PRIMARY,
+        now.format("%A, %B %d").to_string(),
+    );
+
+    let sections = briefing_sections(study, now, study.effective_focus_minutes());
+    let mut by = my + 56.;
+    for sec in sections {
+        let card_h = (28. + sec.lines.len() as f32 * 16.5).min(130.);
+        if by + card_h > my + mh - 10. {
+            break;
+        }
+        s.card(
+            mx + 12.,
+            by,
+            left_w - 24.,
+            card_h,
+            10.5,
+            if sec.accent {
+                theme::HERO_CARD
+            } else {
+                theme::SURFACE
+            },
+            0.88,
+            if sec.accent {
+                theme::SKY
+            } else {
+                theme::BORDER
+            },
+            if sec.accent { 0.30 } else { 0.09 },
+            Idle,
+        );
+        s.mono_label(
+            mx + 22.,
+            by + 8.,
+            left_w - 44.,
+            7.8,
+            if sec.accent {
+                theme::SKY
+            } else {
+                theme::AMBER_CREAM
+            },
+            sec.heading,
+        );
+        let mut ly = by + 22.;
+        for line in sec.lines {
+            if ly + 15. > by + card_h - 3. {
+                break;
+            }
+            s.label(
+                mx + 22.,
+                ly,
+                left_w - 44.,
+                9.2,
+                theme::TEXT_PRIMARY,
+                short_name(&line, 64),
+            );
+            ly += 16.;
+        }
+        by += card_h + 8.;
+    }
+
+    // Right: Snapshot & Quick Sync Control
+    s.card(
+        right_x,
+        my,
+        right_w,
+        mh,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        right_x + 14.,
+        my + 12.,
+        right_w - 28.,
+        8.,
+        theme::TEXT_DIM,
+        "SYNC OVERVIEW",
+    );
+    s.mono_label(
+        right_x + 14.,
+        my + 30.,
+        right_w - 28.,
+        8.8,
+        if study.online {
+            theme::SKY
+        } else {
+            theme::TEXT_SECONDARY
+        },
+        link::status(),
+    );
+    s.label(
+        right_x + 14.,
+        my + 48.,
+        right_w - 28.,
+        9.2,
+        theme::TEXT_SECONDARY,
+        if study.phone.is_empty() {
+            "Pair once from Android -> Devices".to_string()
+        } else {
+            format!("Phone: {}", study.phone)
+        },
+    );
+
+    s.button(
+        right_x + 14.,
+        my + 74.,
+        right_w - 28.,
+        27.,
+        if study.online {
+            "Turn off Tailscale sync"
+        } else {
+            "Enable Tailscale sync"
+        },
+        Enable,
+        study.online,
+    );
+
+    s.button(
+        right_x + 14.,
+        my + 110.,
+        right_w - 28.,
+        27.,
+        "Open Full Settings",
+        Tab(4),
+        false,
+    );
+
+    let budget = study.effective_focus_minutes();
+    s.card(
+        right_x + 14.,
+        my + 150.,
+        right_w - 28.,
+        76.,
+        10.5,
+        theme::SURFACE,
+        0.82,
+        theme::BORDER,
+        0.09,
+        Idle,
+    );
+    s.mono_label(
+        right_x + 24.,
+        my + 158.,
+        right_w - 48.,
+        7.8,
+        theme::TEXT_DIM,
+        "FOCUS ENGINE",
+    );
+    s.label_bold(
+        right_x + 24.,
+        my + 174.,
+        right_w - 48.,
+        11.,
+        theme::AMBER_CREAM,
+        format!("{budget}m Default Sprint"),
+    );
+    s.mono_label(
+        right_x + 24.,
+        my + 196.,
+        right_w - 48.,
+        8.,
+        theme::TEXT_SECONDARY,
+        format!(
+            "Silk waves: {}",
+            if study.motion { "On" } else { "Off" }
+        ),
+    );
+
+    if !cal.note.is_empty() {
+        s.mono_label(
+            right_x + 14.,
+            my + mh - 24.,
+            right_w - 28.,
+            8.5,
+            theme::AMBER_CREAM,
+            &cal.note,
+        );
+    }
+}
+
+pub fn build_settings(
+    cal: &Calendar,
+    s: &mut Scene,
+    bounds: (f32, f32, f32, f32),
+    study: &Study,
+) {
+    use Action::*;
+    let (mx, my, mw, mh) = bounds;
+    let gap = 10.;
+    let left_w = (mw * 0.49).clamp(240., 480.);
+    let right_x = mx + left_w + gap;
+    let right_w = (mw - left_w - gap).max(240.);
+
+    s.lane = 1;
+
+    // Left panel: Preferences, Focus & Keyboard Controls
+    s.card(
+        mx,
+        my,
+        left_w,
+        mh,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        mx + 14.,
+        my + 12.,
+        left_w - 28.,
+        8.,
+        theme::AMBER,
+        "PREFERENCES & WORKSPACE",
+    );
+    s.label_bold(
+        mx + 14.,
+        my + 28.,
+        left_w - 28.,
+        15.,
+        theme::TEXT_PRIMARY,
+        "Desktop Settings",
+    );
+
+    s.mono_label(
+        mx + 14.,
+        my + 60.,
+        left_w - 28.,
+        8.,
+        theme::TEXT_DIM,
+        "DEFAULT LOCK-IN DURATION",
+    );
+    let budget = study.effective_focus_minutes();
+    let chip_w = ((left_w - 46.) / 4.).clamp(40., 80.);
+    for (ci, mins) in [15u16, 25, 45, 60].into_iter().enumerate() {
+        let cx = mx + 14. + ci as f32 * (chip_w + 6.);
+        let on = budget == mins;
+        s.button(cx, my + 76., chip_w, 24., &format!("{mins}m"), Budget(mins), on);
+    }
+
+    s.mono_label(
+        mx + 14.,
+        my + 114.,
+        left_w - 28.,
+        8.,
+        theme::TEXT_DIM,
+        "GLASS MOTION & MATERIALS",
+    );
+    s.button(
+        mx + 14.,
+        my + 130.,
+        left_w - 28.,
+        26.,
+        if study.motion {
+            "Silk Waves & Glass Animation · On"
+        } else {
+            "Silk Waves & Glass Animation · Off"
+        },
+        Motion,
+        study.motion,
+    );
+    s.button(
+        mx + 14.,
+        my + 164.,
+        left_w - 28.,
+        26.,
+        "Open Documents\\Phoenix PDF Folder",
+        OpenPdfRoot,
+        false,
+    );
+
+    // Keyboard shortcuts card
+    let kb_y = my + 206.;
+    let kb_h = (mh - 266.).clamp(82., 130.);
+    s.card(
+        mx + 14.,
+        kb_y,
+        left_w - 28.,
+        kb_h,
+        10.5,
+        theme::SURFACE,
+        0.84,
+        theme::BORDER,
+        0.09,
+        Idle,
+    );
+    s.mono_label(
+        mx + 24.,
+        kb_y + 10.,
+        left_w - 48.,
+        7.8,
+        theme::SKY,
+        "KEYBOARD SHORTCUTS",
+    );
+    for (li, row) in [
+        "1 – 5 / ← →     Switch workspace views",
+        "M                Expand / collapse glass navigation",
+        "/ or N           Jump to inline Quick Capture",
+        "Space            Start / pause Lock-In timer",
+        "Esc              Collapse drawer or cancel edit",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ry = kb_y + 26. + li as f32 * 16.;
+        if ry + 14. > kb_y + kb_h - 4. {
+            break;
+        }
+        s.mono_label(
+            mx + 24.,
+            ry,
+            left_w - 48.,
+            8.,
+            theme::TEXT_SECONDARY,
+            row,
+        );
+    }
+
+    s.mono_label(
+        mx + 14.,
+        my + mh - 24.,
+        left_w - 28.,
+        8.,
+        theme::TEXT_DIM,
+        "Phoenix 0.6.0 · Win32 Direct2D · DPAPI Local Vault",
+    );
+
+    // Right panel: Tailscale Sync, Pair Code, Vault Backup/Restore
+    s.card(
+        right_x,
+        my,
+        right_w,
+        mh,
+        13.5,
+        theme::GLASS,
+        0.90,
+        theme::BORDER,
+        0.10,
+        Idle,
+    );
+    s.mono_label(
+        right_x + 14.,
+        my + 12.,
+        right_w - 28.,
+        8.,
+        theme::SKY,
+        "DEVICES & ENCRYPTED SYNC",
+    );
+
+    s.button(
+        right_x + 14.,
+        my + 34.,
+        right_w - 28.,
+        27.,
+        if study.online {
+            "Turn off Tailscale sync"
+        } else {
+            "Enable Tailscale sync"
+        },
+        Enable,
+        study.online,
+    );
+
+    s.mono_label(
+        right_x + 14.,
+        my + 71.,
+        right_w - 28.,
+        8.8,
+        theme::SKY,
+        link::status(),
+    );
+    s.label(
+        right_x + 14.,
+        my + 88.,
+        right_w - 28.,
+        9.2,
+        theme::TEXT_SECONDARY,
+        if study.phone.is_empty() {
+            "Open Android → Devices once to pair".to_string()
+        } else {
+            format!("Paired Phone: {}", study.phone)
+        },
+    );
+
+    s.button(
+        right_x + 14.,
+        my + 114.,
+        right_w - 28.,
+        26.,
+        if cal.reveal {
+            "Hide pairing code"
+        } else {
+            "Show pairing code"
+        },
+        Reveal,
+        false,
+    );
+
+    let mut dy = my + 148.;
+    if cal.reveal {
+        let first = study.code.get(..16).unwrap_or(&study.code);
+        let second = study.code.get(16..).unwrap_or("");
+        s.card(
+            right_x + 14.,
+            dy,
+            right_w - 28.,
+            40.,
+            8.,
+            theme::SURFACE,
+            0.92,
+            theme::AMBER,
+            0.35,
+            Idle,
+        );
+        s.mono_label(
+            right_x + 22.,
+            dy + 7.,
+            right_w - 44.,
+            9.2,
+            theme::AMBER_CREAM,
+            first,
+        );
+        s.mono_label(
+            right_x + 22.,
+            dy + 21.,
+            right_w - 44.,
+            9.2,
+            theme::AMBER_CREAM,
+            second,
+        );
+        dy += 48.;
+    }
+
+    s.button(
+        right_x + 14.,
+        dy,
+        right_w - 28.,
+        26.,
+        "Revoke & rotate code",
+        Rotate,
+        false,
+    );
+    dy += 34.;
+
+    let half_w = (right_w - 34.) * 0.5;
+    s.button(right_x + 14., dy, half_w, 26., "Backup .phx", Export, false);
+    s.button(
+        right_x + 20. + half_w,
+        dy,
+        half_w,
+        26.,
+        "Restore .phx",
+        Import,
+        false,
+    );
+
+    if !cal.note.is_empty() {
+        s.mono_label(
+            right_x + 14.,
+            my + mh - 24.,
+            right_w - 28.,
+            8.5,
+            theme::AMBER_CREAM,
+            &cal.note,
+        );
+    }
+}

@@ -1,0 +1,1673 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Phoenix · Vision &amp; Day Workflow</title>
+<style>
+:root{
+  --bg:#030407;
+  --panel:#080b10;
+  --panel-2:#0e131b;
+  --panel-3:#141b27;
+  --line:rgba(235,240,248,0.09);
+  --line-strong:rgba(124,198,255,0.30);
+  --text:#f7f3ea;
+  --text-2:#b8c4d4;
+  --text-3:#7d899b;
+  --sky-deep:#1b72e8;
+  --sky:#7cc6ff;
+  --sky-bright:#cce9ff;
+  --cream:#f5e6cc;
+  --amber:#f2aa52;
+  --amber-cream:#ffdfb4;
+  --danger:#ff8478;
+  --sans:ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:var(--sans);color-scheme:dark;-webkit-font-smoothing:antialiased}
+button,input,textarea{font:inherit;color:inherit;border:none;background:none}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible{outline:2px solid var(--sky);outline-offset:2px}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.num{font-variant-numeric:tabular-nums}
+
+/* Top studio shell */
+.shell-bar{
+  position:sticky;top:0;z-index:40;
+  display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:12px 24px;
+  background:rgba(3,4,7,0.88);
+  backdrop-filter:blur(18px);
+  border-bottom:1px solid var(--line);
+}
+.brand{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:0.16em;color:var(--text)}
+.brand svg{width:22px;height:22px;color:var(--amber-cream)}
+.brand span{color:var(--text-3);font-weight:400;letter-spacing:0.08em}
+
+.mode-tabs{
+  display:inline-flex;padding:3px;border-radius:999px;
+  background:var(--panel-2);border:1px solid var(--line);
+}
+.mode-tabs button{
+  padding:7px 14px;border-radius:999px;font-size:12px;font-weight:500;color:var(--text-2);
+  transition:background .2s,color .2s;
+}
+.mode-tabs button[aria-pressed="true"]{
+  background:var(--panel-3);color:var(--text);box-shadow:inset 0 0 0 1px var(--line-strong);
+}
+
+.sync-badge{
+  display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:999px;
+  background:rgba(124,198,255,0.09);border:1px solid rgba(124,198,255,0.26);
+  font-size:11px;color:var(--sky-bright);letter-spacing:0.04em;
+}
+.sync-dot{width:6px;height:6px;border-radius:50%;background:var(--sky);box-shadow:0 0 10px var(--sky)}
+.sync-badge.pulsing .sync-dot{animation:pulse-dot .9s ease-out}
+@keyframes pulse-dot{0%{transform:scale(1.9);opacity:1}100%{transform:scale(1);opacity:1}}
+
+/* Main container */
+.stage-wrap{max-width:1460px;margin:0 auto;padding:22px 24px 64px}
+
+/* Day Timeline Strip */
+.day-section{margin-bottom:24px}
+.day-head{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
+.day-head h1{margin:0;font-size:clamp(22px,2.4vw,30px);font-weight:400;letter-spacing:-0.03em}
+.day-head p{margin:4px 0 0;font-size:13px;color:var(--text-2)}
+.step-nav{display:flex;align-items:center;gap:8px}
+.step-btn{
+  padding:7px 12px;border-radius:999px;font-size:12px;color:var(--text-2);
+  background:var(--panel);border:1px solid var(--line);transition:border-color .2s,color .2s;
+}
+.step-btn:hover{border-color:var(--line-strong);color:var(--text)}
+
+.beats-rail{
+  display:grid;grid-template-columns:repeat(6,minmax(130px,1fr));gap:8px;
+  overflow-x:auto;padding-bottom:4px;scrollbar-width:none;
+}
+.beats-rail::-webkit-scrollbar{display:none}
+.beat-pill{
+  text-align:left;padding:11px 13px;border-radius:14px;
+  background:var(--panel);border:1px solid var(--line);
+  transition:border-color .22s,background .22s,transform .18s;
+}
+.beat-pill:hover{border-color:rgba(255,255,255,0.2);transform:translateY(-1px)}
+.beat-pill[aria-current="step"]{
+  background:linear-gradient(155deg,rgba(56,158,248,0.18),rgba(10,14,22,0.96));
+  border-color:var(--line-strong);
+}
+.beat-pill .b-time{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:11px;color:var(--sky)}
+.beat-pill .b-name{margin-top:5px;font-size:13px;font-weight:500;color:var(--text)}
+.beat-pill .b-place{margin-top:2px;font-size:11px;color:var(--text-3)}
+
+/* Without vs With Comparison */
+.compare-grid{
+  display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;
+}
+.compare-card{
+  padding:16px 18px;border-radius:16px;border:1px solid var(--line);background:var(--panel);
+}
+.compare-card.with{
+  background:linear-gradient(145deg,rgba(56,158,248,0.11),rgba(242,170,82,0.04) 55%,rgba(8,11,16,0.98) 90%);
+  border-color:var(--line-strong);
+}
+.compare-top{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.compare-label{font-size:12px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:var(--text-2)}
+.compare-card.with .compare-label{color:var(--sky)}
+.state-tag{
+  padding:3px 9px;border-radius:999px;font-family:var(--mono);font-size:10px;letter-spacing:0.08em;
+}
+.state-tag.bad{background:rgba(255,132,120,0.11);color:var(--danger);border:1px solid rgba(255,132,120,0.24)}
+.state-tag.good{background:rgba(255,223,180,0.11);color:var(--amber-cream);border:1px solid rgba(255,223,180,0.28)}
+.compare-card h2{margin:0 0 8px;font-size:16px;font-weight:500;letter-spacing:-0.015em;color:var(--text)}
+.compare-list{margin:0;padding-left:16px;display:grid;gap:5px;font-size:13px;line-height:1.45;color:var(--text-2)}
+
+/* Previews Grid */
+.previews-grid{
+  display:grid;grid-template-columns:412px minmax(0,1fr);gap:24px;align-items:start;
+}
+.previews-grid.only-mobile{grid-template-columns:minmax(0,430px);justify-content:center}
+.previews-grid.only-desktop{grid-template-columns:minmax(0,1220px);justify-content:center}
+.previews-grid.only-mobile .desktop-stage{display:none}
+.previews-grid.only-desktop .mobile-stage{display:none}
+
+.stage-col-head{
+  display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding:0 4px;
+}
+.stage-col-head h3{margin:0;font-size:13px;font-weight:500;color:var(--text-2)}
+.stage-col-head span{font-family:var(--mono);font-size:11px;color:var(--text-3)}
+
+/* =========================================================
+   MOBILE COCKPIT DEVICE
+   ========================================================= */
+.phone-frame{
+  position:relative;width:100%;max-width:402px;height:824px;margin:0 auto;
+  border-radius:42px;background:#020305;overflow:hidden;
+  border:1px solid rgba(235,240,248,0.14);
+  box-shadow:0 32px 90px rgba(0,0,0,0.85),inset 0 0 0 1px rgba(255,255,255,0.04);
+  isolation:isolate;
+}
+.phone-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.phone-vignette{
+  position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:radial-gradient(circle at 76% 18%,rgba(56,158,248,0.16),transparent 50%),
+             radial-gradient(circle at 18% 74%,rgba(242,170,82,0.08),transparent 46%),
+             linear-gradient(to bottom,rgba(2,3,5,0.35),rgba(2,3,5,0.14) 45%,rgba(2,3,5,0.84) 100%);
+}
+.phone-inner{
+  position:relative;z-index:2;height:100%;display:flex;flex-direction:column;
+  padding:20px 20px 0;
+}
+.phone-topbar{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;padding-bottom:14px;
+}
+.signal-pill{
+  display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;
+  background:rgba(255,255,255,0.05);border:1px solid rgba(235,240,248,0.13);
+  font-size:11px;font-weight:500;color:var(--text);backdrop-filter:blur(12px);
+}
+.signal-pill .dot{width:6px;height:6px;border-radius:50%;background:var(--cream)}
+.signal-pill.live .dot{background:var(--sky);box-shadow:0 0 8px var(--sky)}
+.signal-pill.warn .dot{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.phone-meta-right{display:flex;align-items:center;gap:8px}
+.mini-chip-btn{
+  padding:5px 10px;border-radius:999px;font-size:11px;font-family:var(--mono);
+  color:var(--text-2);background:rgba(255,255,255,0.04);border:1px solid rgba(235,240,248,0.11);
+  transition:border-color .18s,color .18s;
+}
+.mini-chip-btn:hover,.mini-chip-btn[aria-pressed="true"]{color:var(--text);border-color:var(--line-strong);background:rgba(56,158,248,0.18)}
+
+.phone-scroll{
+  flex:1;overflow-y:auto;padding-bottom:146px;scrollbar-width:none;
+}
+.phone-bottom-fade{
+  position:absolute;left:0;right:0;bottom:0;height:142px;z-index:14;pointer-events:none;
+  background:linear-gradient(to top,#020305 38%,rgba(2,3,5,0.92) 68%,rgba(2,3,5,0));
+}
+.phone-scroll::-webkit-scrollbar{display:none}
+
+/* Hero Next Move (Mobile) */
+.m-hero{padding:2px 2px 13px}
+.m-window-line{
+  display:flex;align-items:center;justify-content:space-between;
+  font-family:var(--mono);font-size:10.5px;color:var(--sky);letter-spacing:0.06em;margin-bottom:6px;
+}
+.m-hero-title{
+  margin:0;font-size:25px;line-height:1.12;font-weight:350;letter-spacing:-0.03em;color:var(--text);
+}
+.m-hero-sub{margin:6px 0 13px;font-size:12.5px;line-height:1.42;color:var(--text-2)}
+.m-hero-actions{display:flex;align-items:center;gap:8px}
+.btn-lock{
+  flex:1;display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  height:42px;padding:0 16px;border-radius:999px;
+  background:linear-gradient(135deg,#3da4ff,#1964d6);
+  color:#ffffff;font-size:13.5px;font-weight:500;
+  box-shadow:0 8px 26px rgba(27,114,232,0.36),inset 0 1px 0 rgba(255,243,220,0.34);
+  transition:transform .16s,filter .16s;
+}
+.btn-lock:hover{filter:brightness(1.08)}
+.btn-lock:active{transform:scale(0.97)}
+.btn-ghost{
+  height:42px;padding:0 14px;border-radius:999px;
+  background:rgba(255,255,255,0.045);border:1px solid rgba(245,230,204,0.16);
+  font-size:12.5px;color:var(--cream);transition:border-color .16s,color .16s;
+}
+.btn-ghost:hover{border-color:rgba(255,223,180,0.4);color:#fff}
+
+/* Alert Banner inside cockpit (no modal needed) */
+.m-triage{
+  margin-bottom:14px;padding:13px 14px;border-radius:18px;
+  background:linear-gradient(145deg,rgba(242,170,82,0.14),rgba(10,13,19,0.94));
+  border:1px solid rgba(242,170,82,0.36);
+}
+.m-triage-top{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--amber-cream);letter-spacing:0.06em}
+.m-triage-title{margin:6px 0 4px;font-size:14px;font-weight:500;color:var(--text)}
+.m-triage-sub{margin:0 0 10px;font-size:12px;color:var(--text-2)}
+.m-triage-row{display:flex;gap:8px}
+.m-triage-row button{padding:7px 12px;border-radius:999px;font-size:12px;font-weight:500}
+.m-triage-accept{background:var(--amber-cream);color:#171007}
+.m-triage-drop{background:rgba(255,255,255,0.06);color:var(--text-2);border:1px solid rgba(255,255,255,0.1)}
+
+/* Telemetry Card (3629e110 reference fusion) */
+.tele-card{
+  margin-bottom:10px;padding:13px 14px;border-radius:20px;
+  background:rgba(10,13,19,0.88);
+  border:1px solid rgba(235,240,248,0.09);
+  backdrop-filter:blur(16px);
+}
+.tele-head{
+  display:flex;align-items:center;justify-content:space-between;margin-bottom:9px;
+  font-family:var(--mono);font-size:10px;letter-spacing:0.1em;color:var(--text-3);
+}
+.tele-head strong{color:var(--text-2);font-weight:500}
+.dow-row{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;max-width:224px;margin:0 auto 4px;text-align:center;font-family:var(--mono);font-size:9.5px;color:var(--text-3)}
+.heat-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;max-width:224px;margin:0 auto}
+.d-rail-box .dow-row,.d-rail-box .heat-grid{max-width:none;gap:4px}
+.heat-cell{
+  aspect-ratio:1/1;border-radius:7px;
+  background:rgba(255,255,255,0.028);border:1px solid rgba(235,240,248,0.07);
+  position:relative;cursor:pointer;transition:transform .15s,border-color .15s;
+}
+.d-rail-box .heat-cell{border-radius:5px}
+.heat-cell:hover{transform:scale(1.06);border-color:rgba(255,243,220,0.45)}
+.heat-cell.lv1{background:radial-gradient(circle at 50% 45%,rgba(104,186,255,0.32),rgba(27,114,232,0.14));border-color:rgba(124,198,255,0.30)}
+.heat-cell.lv2{background:radial-gradient(circle at 50% 45%,rgba(176,226,255,0.52),rgba(56,158,248,0.22));border-color:rgba(176,226,255,0.46);box-shadow:0 0 14px rgba(92,184,255,0.22)}
+.heat-cell.lv3{background:radial-gradient(circle at 50% 45%,rgba(255,232,196,0.72),rgba(242,170,82,0.28));border-color:rgba(255,223,180,0.56);box-shadow:0 0 16px rgba(242,170,82,0.28)}
+.heat-cell.today{outline:1.5px solid #fff4e0;outline-offset:1.5px}
+.tele-foot{
+  margin-top:9px;display:flex;align-items:center;justify-content:space-between;
+  font-family:var(--mono);font-size:10px;color:var(--text-3);
+}
+.cell-readout{margin-top:6px;text-align:center;font-size:11.5px;color:var(--cream);min-height:15px}
+
+/* Curve Card */
+.curve-box{width:100%;height:62px;display:block;overflow:visible}
+.insight-copy{margin:6px 0 0;font-size:12px;line-height:1.38;color:var(--text-2)}
+
+/* Mobile Secondary Views */
+.m-section-title{margin:4px 0 14px;font-size:26px;font-weight:350;letter-spacing:-0.03em}
+.course-row{
+  display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid rgba(255,255,255,0.07);
+}
+.course-row:last-child{border-bottom:none}
+.c-badge{
+  width:38px;height:38px;border-radius:12px;display:grid;place-items:center;flex-shrink:0;
+  background:rgba(255,255,255,0.04);border:1px solid rgba(235,240,248,0.1);
+  font-family:var(--mono);font-size:11px;color:var(--sky);
+}
+.c-info{flex:1;min-width:0}
+.c-name{font-size:14px;font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.c-margin{font-size:12px;margin-top:2px}
+.c-margin.ok{color:var(--text-2)}
+.c-margin.warn{color:var(--amber)}
+.c-pct{text-align:right;font-family:var(--mono);font-size:13px}
+.c-quick{display:flex;gap:6px;margin-top:6px}
+.c-quick button{
+  padding:4px 9px;border-radius:999px;font-size:11px;
+  background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:var(--text-2);
+}
+.c-quick button:hover{border-color:var(--line-strong);color:#fff}
+
+/* Mobile Timeline Rows (NO side bar on rounded cards) */
+.t-row{
+  display:flex;align-items:center;gap:12px;padding:11px 13px;margin-bottom:8px;border-radius:16px;
+  background:rgba(12,16,24,0.90);border:1px solid rgba(235,240,248,0.08);
+  transition:border-color .18s,opacity .2s;
+}
+.t-row.done{opacity:0.52}
+.t-row.done .t-title{text-decoration:line-through}
+.t-time{width:44px;flex-shrink:0;font-family:var(--mono);font-size:11.5px;color:var(--text-3)}
+.t-body{flex:1;min-width:0}
+.t-kind{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;letter-spacing:0.06em;text-transform:uppercase;color:var(--sky)}
+.t-kind.due{color:var(--amber)}
+.t-kind.task{color:var(--cream)}
+.t-kind i{width:5px;height:5px;border-radius:50%;background:currentColor;display:inline-block}
+.t-title{margin-top:3px;font-size:14px;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t-check{
+  width:26px;height:26px;border-radius:50%;display:grid;place-items:center;flex-shrink:0;
+  border:1px solid rgba(235,240,248,0.28);color:transparent;transition:all .18s;
+}
+.t-row.done .t-check{background:var(--sky-deep);border-color:var(--sky);color:#fff}
+
+/* Mobile Lock-In Tunnel */
+.lock-tunnel{
+  display:flex;flex-direction:column;justify-content:space-between;min-height:560px;padding:18px 4px 12px;
+}
+.lock-clock{
+  font-family:var(--mono);font-size:66px;font-weight:300;letter-spacing:-0.04em;color:var(--text);margin:18px 0 8px;
+}
+.lock-ring-bar{height:3px;border-radius:999px;background:rgba(255,255,255,0.09);overflow:hidden;margin:16px 0}
+.lock-ring-fill{height:100%;background:linear-gradient(90deg,var(--sky-deep),var(--amber-cream));transition:width .4s linear}
+
+/* Mobile Quick Capture */
+.cap-input{
+  width:100%;padding:14px 15px;border-radius:16px;font-size:15px;color:var(--text);
+  background:rgba(255,255,255,0.045);border:1px solid rgba(235,240,248,0.16);
+}
+.cap-input:focus{border-color:var(--sky)}
+.cap-parsed{
+  margin-top:12px;padding:12px 14px;border-radius:14px;
+  background:rgba(56,158,248,0.11);border:1px solid rgba(124,198,255,0.26);
+  font-family:var(--mono);font-size:11.5px;color:var(--sky-bright);
+}
+
+/* Mobile Briefing View */
+.brief-line{
+  padding:9px 11px;border-radius:12px;font-size:14px;line-height:1.45;color:var(--text-2);margin-bottom:4px;
+  transition:background .2s,color .2s;
+}
+.brief-line.active{background:rgba(56,158,248,0.22);color:#fff;box-shadow:inset 0 0 0 1px rgba(124,198,255,0.28)}
+.brief-line.head{font-family:var(--mono);font-size:11px;letter-spacing:0.08em;color:var(--amber-cream);margin-top:10px}
+
+/* =========================================================
+   PHOENIX RADIAL EMBLEM WHEEL (b991839e mp4 fidelity)
+   ========================================================= */
+.emblem-dock{
+  position:absolute;left:0;right:0;bottom:48px;z-index:20;
+  display:flex;flex-direction:column;align-items:center;pointer-events:none;
+}
+.emblem-dock.wheel-open{bottom:92px}
+.emblem-hint{
+  position:absolute;left:50%;bottom:18px;transform:translateX(-50%);z-index:17;
+  font-family:var(--mono);font-size:10px;letter-spacing:0.08em;white-space:nowrap;
+  color:rgba(210,224,242,0.60);text-transform:uppercase;pointer-events:none;
+  transition:opacity .18s ease;
+}
+.emblem-hint.hidden{opacity:0}
+.emblem-btn{
+  pointer-events:auto;width:60px;height:60px;border-radius:50%;
+  display:grid;place-items:center;position:relative;
+  background:radial-gradient(circle at 50% 28%,rgba(185,227,255,0.18),rgba(11,15,23,0.95));
+  border:1px solid rgba(124,198,255,0.46);
+  box-shadow:0 12px 32px rgba(0,0,0,0.78),0 0 24px rgba(56,158,248,0.34);
+  transition:transform .2s cubic-bezier(.2,.8,.2,1),border-color .2s;
+  user-select:none;touch-action:none;
+}
+.emblem-btn:hover{transform:scale(1.06);border-color:var(--amber-cream)}
+.emblem-btn.open{transform:scale(0.86);background:#10151f;border-color:rgba(255,223,180,0.82);box-shadow:0 0 0 4px rgba(124,198,255,0.10)}
+.emblem-btn svg{width:24px;height:24px;color:var(--amber-cream)}
+
+.wheel-scrim{
+  position:absolute;inset:0;z-index:18;
+  background:rgba(2,4,8,0.82);backdrop-filter:blur(10px);
+  opacity:0;pointer-events:none;transition:opacity .22s ease;
+}
+.wheel-scrim.open{opacity:1;pointer-events:auto}
+
+.wheel-layer{
+  position:absolute;left:50%;bottom:8px;transform:translateX(-50%);
+  width:228px;height:228px;z-index:19;pointer-events:none;
+  opacity:0;transition:opacity .16s ease;
+}
+.wheel-layer.open{opacity:1;pointer-events:auto}
+.wheel-readout{
+  position:absolute;left:50%;top:-36px;transform:translateX(-50%);
+  padding:5px 12px;border-radius:999px;
+  background:rgba(255,255,255,0.1);border:1px solid rgba(255,255,255,0.22);
+  font-family:var(--mono);font-size:11px;letter-spacing:0.08em;color:#fff;white-space:nowrap;
+}
+.wheel-svg{width:100%;height:100%;overflow:visible}
+.wheel-wedge{
+  transform-origin:114px 114px;
+  cursor:pointer;
+  transition:transform .28s cubic-bezier(.18,.89,.32,1.18),opacity .2s;
+}
+.wheel-layer:not(.open) .wheel-wedge{transform:scale(0.55);opacity:0}
+.wheel-layer.open .wheel-wedge{transform:scale(1);opacity:1}
+.wheel-layer.open .wheel-wedge:nth-child(1){transition-delay:0ms}
+.wheel-layer.open .wheel-wedge:nth-child(2){transition-delay:40ms}
+.wheel-layer.open .wheel-wedge:nth-child(3){transition-delay:80ms}
+.wheel-layer.open .wheel-wedge:nth-child(4){transition-delay:120ms}
+
+.wedge-outer{fill:#141923;stroke:rgba(235,240,248,0.13);stroke-width:1.1;transition:fill .15s,stroke .15s}
+.wedge-inner{fill:rgba(245,230,204,0.16);transition:fill .15s,transform .18s;transform-origin:114px 114px}
+.wedge-text{fill:#f7f3ea;font-size:10.5px;font-weight:500;text-anchor:middle;pointer-events:none}
+.wedge-icon{stroke:#7cc6ff;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.wheel-wedge.active .wedge-outer{fill:#f5efe2;stroke:#ffffff}
+.wheel-wedge.active .wedge-inner{fill:#ffffff;transform:scale(1.06)}
+.wheel-wedge.active .wedge-text{fill:#0c111a;font-weight:600}
+.wheel-wedge.active .wedge-icon{stroke:#0c111a}
+.wheel-center-cap{fill:transparent;stroke:rgba(235,240,248,0.2);stroke-width:1;cursor:pointer}
+
+/* =========================================================
+   DESKTOP COMMAND WORKSPACE
+   ========================================================= */
+.desktop-window{
+  width:100%;min-height:700px;border-radius:20px;overflow:hidden;position:relative;
+  background:#030407;border:1px solid rgba(235,240,248,0.12);
+  box-shadow:0 32px 90px rgba(0,0,0,0.8);
+  display:flex;flex-direction:column;
+}
+.desktop-canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.desktop-tint{
+  position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:radial-gradient(ellipse at 72% 28%,rgba(56,158,248,0.15),transparent 52%),
+             radial-gradient(ellipse at 26% 84%,rgba(242,170,82,0.07),transparent 46%),
+             linear-gradient(180deg,rgba(3,4,7,0.36),rgba(3,4,7,0.84));
+}
+.d-chrome{
+  position:relative;z-index:2;display:flex;align-items:center;justify-content:space-between;
+  padding:11px 18px;border-bottom:1px solid rgba(235,240,248,0.08);
+  background:rgba(6,8,12,0.74);backdrop-filter:blur(12px);
+}
+.d-chrome-left{display:flex;align-items:center;gap:12px;font-size:12px;letter-spacing:0.14em;font-weight:600}
+.d-chrome-left svg{width:19px;height:19px;color:var(--amber-cream)}
+.d-chrome-right{display:flex;align-items:center;gap:12px;font-family:var(--mono);font-size:11px;color:var(--text-2)}
+.d-kbd{padding:2px 6px;border-radius:5px;background:rgba(255,255,255,0.07);border:1px solid rgba(255,255,255,0.12);font-family:var(--mono);font-size:10px;color:var(--text-2)}
+
+.d-body{
+  position:relative;z-index:2;flex:1;display:grid;grid-template-columns:242px minmax(0,1fr) 295px;
+}
+.d-rail{
+  padding:16px 14px;border-right:1px solid rgba(235,240,248,0.08);
+  display:flex;flex-direction:column;gap:16px;background:rgba(6,8,12,0.54);
+}
+.d-nav{display:grid;gap:4px}
+.d-nav button{
+  display:flex;align-items:center;justify-content:space-between;padding:9px 11px;border-radius:11px;
+  font-size:13px;color:var(--text-2);transition:background .18s,color .18s;
+}
+.d-nav button:hover{background:rgba(255,255,255,0.05);color:#fff}
+.d-nav button[aria-current="page"]{
+  background:rgba(56,158,248,0.16);color:#fff;box-shadow:inset 0 0 0 1px rgba(124,198,255,0.30);
+}
+.d-rail-box{
+  padding:12px;border-radius:14px;background:rgba(255,255,255,0.025);border:1px solid rgba(235,240,248,0.08);
+}
+
+.d-arena{padding:20px 24px;display:flex;flex-direction:column;gap:16px;min-width:0}
+.d-status-strip{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  padding-bottom:12px;border-bottom:1px solid rgba(235,240,248,0.07);
+}
+.d-capture-form{display:flex;gap:8px;width:100%}
+.d-capture-form input{
+  flex:1;padding:10px 14px;border-radius:12px;font-size:13px;color:var(--text);
+  background:rgba(255,255,255,0.045);border:1px solid rgba(235,240,248,0.11);
+}
+.d-capture-form input:focus{border-color:var(--sky)}
+.d-capture-form button{
+  padding:0 14px;border-radius:12px;font-size:12px;font-weight:500;
+  background:rgba(56,158,248,0.22);border:1px solid rgba(124,198,255,0.38);color:#fff;
+}
+
+.d-focus-card{
+  padding:20px 22px;border-radius:20px;
+  background:linear-gradient(145deg,rgba(56,158,248,0.14),rgba(242,170,82,0.045) 45%,rgba(10,14,21,0.94) 85%);
+  border:1px solid rgba(124,198,255,0.28);
+}
+.d-focus-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.d-focus-title{margin:0;font-size:24px;font-weight:400;letter-spacing:-0.025em;color:var(--text)}
+.d-focus-meta{margin:6px 0 14px;font-size:13px;color:var(--text-2)}
+.d-pdf-pill{
+  display:inline-flex;align-items:center;gap:8px;padding:7px 11px;border-radius:10px;
+  background:rgba(255,255,255,0.045);border:1px solid rgba(245,230,204,0.16);
+  font-family:var(--mono);font-size:11.5px;color:var(--cream);margin-bottom:16px;
+}
+.d-focus-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.d-focus-bar .btn-lock,.d-focus-bar .btn-ghost{height:38px;padding:0 14px;font-size:13px}
+.d-timer-readout{font-family:var(--mono);font-size:26px;font-weight:300;color:var(--cream);margin-left:auto}
+
+.d-runway{
+  padding:16px 16px;border-left:1px solid rgba(235,240,248,0.08);
+  display:flex;flex-direction:column;gap:14px;background:rgba(6,8,12,0.48);
+}
+.d-runway h4{margin:0;font-size:12px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:var(--text-2)}
+.d-s2-mini{
+  display:grid;gap:8px;
+}
+.d-s2-item{
+  padding:10px 11px;border-radius:12px;background:rgba(255,255,255,0.025);border:1px solid rgba(255,255,255,0.08);
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+.d-s2-item .name{font-size:12.5px;font-weight:500;color:var(--text)}
+.d-s2-item .sub{font-size:11px;color:var(--text-3);margin-top:2px}
+.d-s2-item .sub.warn{color:var(--amber)}
+
+/* Responsive */
+@media(max-width:1180px){
+  .previews-grid{grid-template-columns:1fr;gap:28px}
+  .d-body{grid-template-columns:210px minmax(0,1fr)}
+  .d-runway{grid-column:1/-1;border-left:none;border-top:1px solid rgba(255,255,255,0.08)}
+}
+@media(max-width:780px){
+  .shell-bar{padding:10px 14px}
+  .stage-wrap{padding:16px 12px 54px}
+  .compare-grid{grid-template-columns:1fr}
+  .d-body{grid-template-columns:1fr}
+  .d-rail{border-right:none;border-bottom:1px solid rgba(255,255,255,0.08)}
+  .phone-frame{height:760px;border-radius:32px}
+}
+@media(prefers-reduced-motion:reduce){
+  *{transition:none!important;animation:none!important}
+}
+</style>
+</head>
+<body>
+
+<header class="shell-bar">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M1 4l12 8 3 8 3-8 12-8-5 10-10 14L6 14zM16 3l3 5-3 7-3-7z"/></svg>
+    PHOENIX <span>VISION &amp; WORKFLOW</span>
+  </div>
+  <div class="mode-tabs" role="group" aria-label="Preview layout">
+    <button type="button" data-mode="both" aria-pressed="true">Day + Both Previews</button>
+    <button type="button" data-mode="mobile" aria-pressed="false">Mobile Only</button>
+    <button type="button" data-mode="desktop" aria-pressed="false">Desktop Only</button>
+  </div>
+  <div class="sync-badge" id="syncBadge">
+    <span class="sync-dot"></span>
+    <span id="syncText">Tailscale P2P · Synced</span>
+  </div>
+</header>
+
+<main class="stage-wrap">
+  <!-- DAY IN THE LIFE WORKFLOW -->
+  <section class="day-section" aria-label="Day workflow comparison">
+    <div class="day-head">
+      <div>
+        <h1>A Day With vs. Without Phoenix</h1>
+        <p>Click any hour below to inspect how the day diverges—and watch both live previews shift to match that moment.</p>
+      </div>
+      <div class="step-nav">
+        <button type="button" class="step-btn" id="prevBeat">‹ Earlier</button>
+        <button type="button" class="step-btn" id="nextBeat">Later ›</button>
+      </div>
+    </div>
+
+    <div class="beats-rail" id="beatsRail"></div>
+
+    <div class="compare-grid" id="compareGrid">
+      <article class="compare-card">
+        <div class="compare-top">
+          <span class="compare-label">Without Phoenix</span>
+          <span class="state-tag bad" id="withoutTag">DRIFTING</span>
+        </div>
+        <h2 id="withoutTitle"></h2>
+        <ul class="compare-list" id="withoutList"></ul>
+      </article>
+      <article class="compare-card with">
+        <div class="compare-top">
+          <span class="compare-label">With Phoenix</span>
+          <span class="state-tag good" id="withTag">LOCKED IN</span>
+        </div>
+        <h2 id="withTitle"></h2>
+        <ul class="compare-list" id="withList"></ul>
+      </article>
+    </div>
+  </section>
+
+  <!-- LIVE INTERACTIVE PREVIEWS -->
+  <section class="previews-grid" id="previewsGrid">
+    <!-- MOBILE STAGE -->
+    <div class="mobile-stage">
+      <div class="stage-col-head">
+        <h3>Mobile Cockpit · Interactive</h3>
+        <span>Hold or tap Phoenix emblem</span>
+      </div>
+      <div class="phone-frame" id="phoneFrame">
+        <canvas class="phone-canvas" id="phoneCanvas" aria-hidden="true"></canvas>
+        <div class="phone-vignette"></div>
+        <div class="phone-inner">
+          <div class="phone-topbar">
+            <div class="signal-pill" id="mSignalPill">
+              <span class="dot"></span>
+              <span class="mono" id="mSignalText">07:10 · ON TRACK</span>
+            </div>
+            <div class="phone-meta-right">
+              <button type="button" class="mini-chip-btn" id="mQuickS2" aria-pressed="false">S2</button>
+              <button type="button" class="mini-chip-btn" id="mQuickDay" aria-pressed="false">Day</button>
+            </div>
+          </div>
+
+          <div class="phone-scroll" id="mContent"></div>
+        </div>
+        <div class="phone-bottom-fade"></div>
+
+        <!-- Radial Wheel Scrim & Menu (b991839e mp4 interaction, centered on anchored emblem) -->
+        <div class="wheel-scrim" id="wheelScrim"></div>
+        <div class="wheel-layer" id="wheelLayer" aria-hidden="true">
+          <div class="wheel-readout" id="wheelReadout">Hold &amp; drag · Center cancels</div>
+          <svg class="wheel-svg" viewBox="0 0 228 228" id="wheelSvg">
+            <!-- 4 radial sectors starting at 12 o'clock with 6deg gaps around center (114,114) -->
+            <g class="wheel-wedge" data-action="lockin">
+              <path class="wedge-outer" d="M 43.2 50.3 A 95 95 0 0 1 184.8 50.3 L 154.9 77.2 A 55 55 0 0 0 73.1 77.2 Z"/>
+              <path class="wedge-inner" d="M 76.8 80.5 A 50 50 0 0 1 151.2 80.5 L 140.0 90.6 A 35 35 0 0 0 88.0 90.6 Z"/>
+              <path class="wedge-icon" d="M 114 31 l 5 7 h -3.2 v 5.5 h -3.6 v -5.5 h -3.2 z"/>
+              <text class="wedge-text" x="114" y="56">Lock In</text>
+            </g>
+            <g class="wheel-wedge" data-action="capture">
+              <path class="wedge-outer" d="M 177.7 43.2 A 95 95 0 0 1 177.7 184.8 L 150.8 154.9 A 55 55 0 0 0 150.8 73.1 Z"/>
+              <path class="wedge-inner" d="M 147.5 76.8 A 50 50 0 0 1 147.5 151.2 L 137.4 140.0 A 35 35 0 0 0 137.4 88.0 Z"/>
+              <path class="wedge-icon" d="M 179 102 v 10 m -5 -5 h 10"/>
+              <text class="wedge-text" x="179" y="126">Capture</text>
+            </g>
+            <g class="wheel-wedge" data-action="briefing">
+              <path class="wedge-outer" d="M 184.8 177.7 A 95 95 0 0 1 43.2 177.7 L 73.1 150.8 A 55 55 0 0 0 154.9 150.8 Z"/>
+              <path class="wedge-inner" d="M 151.2 147.5 A 50 50 0 0 1 76.8 147.5 L 88.0 137.4 A 35 35 0 0 0 140.0 137.4 Z"/>
+              <path class="wedge-icon" d="M 108 171 v 5 m 4 -8 v 10 m 4 -9 v 7 m 4 -5 v 4"/>
+              <text class="wedge-text" x="114" y="191">Briefing</text>
+            </g>
+            <g class="wheel-wedge" data-action="s2">
+              <path class="wedge-outer" d="M 50.3 184.8 A 95 95 0 0 1 50.3 43.2 L 77.2 73.1 A 55 55 0 0 0 77.2 154.9 Z"/>
+              <path class="wedge-inner" d="M 80.5 151.2 A 50 50 0 0 1 80.5 76.8 L 90.6 88.0 A 35 35 0 0 0 90.6 140.0 Z"/>
+              <path class="wedge-icon" d="M 44 103 h 10 v 8 h -10 z m 3 -2.5 v 2.5 m 4 -2.5 v 2.5"/>
+              <text class="wedge-text" x="49" y="126">S2 &amp; Day</text>
+            </g>
+            <circle class="wheel-center-cap" id="wheelCancel" cx="114" cy="114" r="32"/>
+          </svg>
+        </div>
+
+        <div class="emblem-dock" id="emblemDock">
+          <button type="button" class="emblem-btn" id="emblemBtn" aria-label="Phoenix Command Wheel">
+            <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M1 4l12 8 3 8 3-8 12-8-5 10-10 14L6 14zM16 3l3 5-3 7-3-7z"/></svg>
+          </button>
+        </div>
+        <span class="emblem-hint" id="emblemHint">Hold or tap · Command wheel</span>
+      </div>
+    </div>
+
+    <!-- DESKTOP STAGE -->
+    <div class="desktop-stage">
+      <div class="stage-col-head">
+        <h3>Desktop Command Surface · Interactive</h3>
+        <span>Changes sync instantly with Mobile above/left</span>
+      </div>
+      <div class="desktop-window">
+        <canvas class="desktop-canvas" id="desktopCanvas" aria-hidden="true"></canvas>
+        <div class="desktop-tint"></div>
+        <div class="d-chrome">
+          <div class="d-chrome-left">
+            <svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M1 4l12 8 3 8 3-8 12-8-5 10-10 14L6 14zM16 3l3 5-3 7-3-7z"/></svg>
+            PHOENIX
+          </div>
+          <div class="d-chrome-right">
+            <span id="dClock">THU · 07:10</span>
+            <span>·</span>
+            <span id="dSyncState" style="color:var(--sky-bright)">Phone 100.82.14.9 · Live</span>
+            <span class="d-kbd">Space Lock-In</span>
+          </div>
+        </div>
+        <div class="d-body">
+          <aside class="d-rail">
+            <nav class="d-nav" aria-label="Desktop views" id="dNav">
+              <button type="button" data-dview="command" aria-current="page">Command <span class="d-kbd">1</span></button>
+              <button type="button" data-dview="timeline">Day Timeline <span class="d-kbd">2</span></button>
+              <button type="button" data-dview="s2">S2 Academics <span class="d-kbd">3</span></button>
+              <button type="button" data-dview="briefing">Briefing <span class="d-kbd">4</span></button>
+            </nav>
+            <div class="d-rail-box" id="dStreakBox"></div>
+            <div class="d-rail-box" id="dPdfBox"></div>
+          </aside>
+          <section class="d-arena" id="dArena"></section>
+          <aside class="d-runway" id="dRunway"></aside>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const BEATS = [
+  {
+    id:"wake", time:"07:10", label:"Wake up", place:"Phone in bed",
+    signal:"07:10 · BRIEF READY", signalMode:"normal",
+    withoutTag:"SCROLL TRAP",
+    withoutTitle:"35 minutes burned before getting out of bed",
+    withoutBullets:[
+      "Alarm goes off; unlock phone and drift straight into notifications and feeds.",
+      "Open three WhatsApp chats trying to remember if first hour is Theory or Lab.",
+      "Rush out without noticing Physics attendance dropped to 74.1%."
+    ],
+    withTag:"ONE TRUTH",
+    withTitle:"One screen, 45-second audio pulse, zero feed noise",
+    withBullets:[
+      "Phoenix opens to your exact first constraint (08:45 Discrete Math) and 3 non-negotiables.",
+      "Tap Briefing: offline voice reads lectures, today's risk (Physics 74.1%), and tonight's target while getting ready.",
+      "Zero tabs, zero forms—you leave the room knowing the day's move."
+    ],
+    mobileView:"cockpit", desktopView:"command",
+    heroTitle:"Clear 25m proofs before tonight's C Lab Record.",
+    heroSub:"First lecture at 08:45 · Physics at 74.1% (don't miss 10:30). 4 classes today, 1 urgent deadline tomorrow.",
+    heroWindow:"TODAY · 4 LECTURES · 1 DUE",
+    heroBtn:"Play 45s Briefing",
+    heroAction:"briefing",
+    insight:"Streak at 5 days. Show up to 10:30 Physics and clear C Lab Record tonight to open Saturday.",
+    alert:false
+  },
+  {
+    id:"class", time:"10:30", label:"After Physics", place:"Classroom · Phone",
+    signal:"11:20 · LOGGED", signalMode:"live",
+    withoutTag:"BLIND GUESSING",
+    withoutTitle:"Attendance and syllabus drift apart by mid-semester",
+    withoutBullets:[
+      "Tell yourself 'I'll enter attendance in Linways later'—never do.",
+      "No clue whether missing tomorrow keeps you above 75% or triggers condonation.",
+      "Topics covered in lecture stay buried in random notebook pages."
+    ],
+    withTag:"1-TAP PULSE",
+    withTitle:"One tap updates attendance margin and lecture trajectory",
+    withBullets:[
+      "Switch via radial wheel to S2 Pulse; tap '+ Attended' on Physics.",
+      "Margin snaps live from 74.1% (-1h) to 75.0% (0h buffer) and syncs to Windows.",
+      "Confirm today's predicted topic ('Wave Optics') in two seconds."
+    ],
+    mobileView:"s2", desktopView:"s2",
+    heroTitle:"Physics back at 75.0% — buffer is zero.",
+    heroSub:"Attended logged. You cannot skip the next Physics slot without dropping below threshold.",
+    heroWindow:"S2 PULSE · LIVE MARGIN",
+    heroBtn:"View Cockpit",
+    heroAction:"cockpit",
+    insight:"Physics crossed 75.0% (21/28 h). Discrete Math holds a +2h buffer; IT Workshop safe.",
+    alert:false
+  },
+  {
+    id:"gap", time:"11:35", label:"25m Campus Gap", place:"Corridor · Mobile",
+    signal:"25M WINDOW · READY", signalMode:"live",
+    withoutTag:"WASTED GAP",
+    withoutTitle:"'25 minutes isn't enough' becomes 25 minutes of reels",
+    withoutBullets:[
+      "Stare at a cluttered calendar of 14 items and feel no energy to pick one.",
+      "Scroll shorts until 12:00 Programming in C starts.",
+      "All real work piles onto tonight after 8pm."
+    ],
+    withTag:"LOCKED IN",
+    withTitle:"Phoenix isolates one 20-minute move and locks the screen",
+    withBullets:[
+      "Phoenix sees your 12:00 class ceiling (25m free) and picks a task that fits: 4 Discrete Math proofs.",
+      "Hold the Phoenix emblem → drag up to 12 o'clock (Lock In). The whole UI strips to a single dark timer.",
+      "Knock out 4 proofs before 12:00 and light up today's consistency block early."
+    ],
+    mobileView:"lockin", desktopView:"command",
+    heroTitle:"Discrete Math · 4 truth-table proofs",
+    heroSub:"25m window before 12:00 Programming in C. Fits cleanly inside the gap.",
+    heroWindow:"WINDOW · 25 MIN FREE",
+    heroBtn:"Enter Lock-In · 20m",
+    heroAction:"lockin",
+    insight:"Clearing a 20m block on campus cuts tonight's desk load in half.",
+    alert:false
+  },
+  {
+    id:"alert", time:"15:50", label:"WhatsApp Bomb", place:"Bus home · Phone",
+    signal:"1 ALERT CAUGHT", signalMode:"warn",
+    withoutTag:"LOST IN CHAT",
+    withoutTitle:"Submission deadline buried under 180 group messages",
+    withoutBullets:[
+      "CR drops 'Submit C Programming Lab Record #4 tomorrow by 17:00' in CSE-S2 group.",
+      "You tell yourself you'll add it when you reach home—then forget.",
+      "Discover it at 11pm or in tomorrow morning's panic."
+    ],
+    withTag:"CAUGHT LOCALLY",
+    withTitle:"One-tap triage locks it into tonight's PC desk queue",
+    withBullets:[
+      "On-device notification parser detects deadline + course code A205EST04 (stores zero message text).",
+      "Cockpit surfaces one crisp inline card: tap 'Schedule & Queue' right on the bus.",
+      "Tailscale sync pushes it straight to your Windows Phoenix queue before you even open your laptop."
+    ],
+    mobileView:"cockpit", desktopView:"command",
+    heroTitle:"Queue C Lab Record for 19:30 desk block",
+    heroSub:"Captured from CSE-S2 notification · Due tomorrow 17:00. One tap commits it to Desktop.",
+    heroWindow:"INCOMING DEADLINE · A205EST04",
+    heroBtn:"Lock in on Arrival",
+    heroAction:"lockin",
+    insight:"1 urgent deadline detected for tomorrow 17:00. Tonight's 19:30 slot is clear.",
+    alert:true
+  },
+  {
+    id:"desk", time:"19:30", label:"Desk Lock-In", place:"Laptop + Phone",
+    signal:"PC LOCKED IN · 45M", signalMode:"live",
+    withoutTag:"FRICTION & AVOIDANCE",
+    withoutTitle:"20 minutes hunting PDFs, 4 open tabs, zero momentum",
+    withoutBullets:[
+      "Open laptop, hunt WhatsApp Web and Downloads for the C Lab PDF.",
+      "Look at 6 undifferentiated tasks; open YouTube 'for 5 minutes'.",
+      "Finally start at 21:15 already frustrated."
+    ],
+    withTag:"ZERO FRICTION",
+    withTitle:"Open Phoenix Desktop: target, synced PDF, and timer are already armed",
+    withBullets:[
+      "The C Lab Record queued on the bus is already Tonight's Primary Block in the center arena.",
+      "Lab_04_Pointers.pdf synced via Tailscale sits one click away inside the block—no file hunting.",
+      "Press Space to lock in for 45 minutes; Mobile reflects 'PC Executing' so your phone stops tempting you."
+    ],
+    mobileView:"cockpit", desktopView:"command",
+    heroTitle:"Programming in C · Lab Record #4",
+    heroSub:"Synced from Phone at 15:50 · Lab_04_Pointers.pdf ready on Desktop · Due tomorrow 17:00.",
+    heroWindow:"19:30 DESK BLOCK · 45 MIN",
+    heroBtn:"Sync & Lock In",
+    heroAction:"lockin",
+    insight:"Desk session armed. Finishing this block puts tomorrow's deadline at zero risk.",
+    alert:false
+  },
+  {
+    id:"close", time:"22:45", label:"Day Close", place:"Both devices",
+    signal:"DAY COMPLETE · 3/3", signalMode:"live",
+    withoutTag:"MIDNIGHT ANXIETY",
+    withoutTitle:"Busy all day, unsure what actually moved forward",
+    withoutBullets:[
+      "Close laptop feeling behind even after hours of effort.",
+      "Check timetable at midnight worried you missed something for morning.",
+      "No proof of consistency—tomorrow starts from zero again."
+    ],
+    withTag:"CLOSED CLEAN",
+    withTitle:"Block lit amber-cream on the 28-day grid, tomorrow pre-briefed",
+    withBullets:[
+      "Today's cell glows warm amber-cream on the 28-day grid (3/3 blocks · 95m deep work logged).",
+      "Trajectory curve climbs cleanly; Physics safe at 75.0%, C Lab Record marked done.",
+      "One honest closing line tells you tomorrow starts at 08:45—put the phone down."
+    ],
+    mobileView:"cockpit", desktopView:"timeline",
+    heroTitle:"Day closed. Tomorrow opens at 08:45.",
+    heroSub:"3 of 3 priority blocks locked in · C Lab Record finished · Physics safe at 75.0%.",
+    heroWindow:"SHUTDOWN · 95 MIN LOCKED",
+    heroBtn:"Review Trajectory",
+    heroAction:"s2",
+    insight:"6-day execution streak intact. Tomorrow has 3 lectures and zero overdue work.",
+    alert:false
+  }
+];
+
+const INITIAL_COURSES = [
+  {code:"A205PHT02", short:"Physics", name:"Physics for Information Science", weight:4, cia:40, present:20, held:27, topic:"Wave optics & interference", pdf:"Module2_WaveOptics.pdf"},
+  {code:"A205EST04", short:"Prog in C", name:"Programming in C", weight:4, cia:40, present:26, held:32, topic:"Pointers & dynamic arrays", pdf:"Lab_04_Pointers.pdf"},
+  {code:"A205PCT05", short:"Discrete Math", name:"Discrete Mathematics", weight:4, cia:40, present:25, held:30, topic:"Predicate logic quantifiers", pdf:"DM_Proofs_Set3.pdf"},
+  {code:"A205MAT01", short:"Math II", name:"Mathematics for Information Science-2", weight:3, cia:40, present:22, held:28, topic:"Eigenvalues & diagonalization", pdf:"LinearAlg_Notes.pdf"},
+  {code:"A205EST03", short:"Computing", name:"Foundations of Computing", weight:3, cia:40, present:21, held:26, topic:"CSS grid & layout engines", pdf:"Web_Module2.pdf"},
+  {code:"A205EST06", short:"Entrep. & IPR", name:"Engineering Entrepreneurship & IPR", weight:3, cia:60, present:18, held:21, topic:"Patent filing stages", pdf:"IPR_Summary.pdf"},
+  {code:"A205ESL08", short:"IT Workshop", name:"IT Workshop", weight:1, cia:50, present:14, held:16, topic:"Shell scripting & git", pdf:"Workshop_Guide.pdf"},
+  {code:"A205HWT07", short:"Health", name:"Health and Wellness", weight:0, cia:50, present:11, held:12, topic:"Ergonomics & recovery", pdf:""}
+];
+
+const INITIAL_ENTRIES = [
+  {id:1, time:"08:45", kind:"class", subject:"Discrete Math", title:"Propositional logic & equivalence", done:true, minutes:50},
+  {id:2, time:"10:30", kind:"class", subject:"Physics", title:"Diffraction grating lecture", done:true, minutes:50},
+  {id:3, time:"11:35", kind:"task", subject:"Discrete Math", title:"Finish 4 truth-table proofs", done:false, minutes:20},
+  {id:4, time:"12:00", kind:"class", subject:"Prog in C", title:"Pointer arithmetic & strings", done:false, minutes:50},
+  {id:5, time:"19:30", kind:"deadline", subject:"Prog in C", title:"Lab Record #4 · Pointer arrays", done:false, minutes:45, pdf:"Lab_04_Pointers.pdf"}
+];
+
+const state = {
+  mode: "both",
+  beatIndex: 0,
+  mobileView: "cockpit",
+  desktopView: "command",
+  courses: JSON.parse(JSON.stringify(INITIAL_COURSES)),
+  entries: JSON.parse(JSON.stringify(INITIAL_ENTRIES)),
+  streak: [1,2,2,0,1,3,2, 2,1,2,2,0,1,2, 3,2,1,2,2,3,0, 2,3,2,2,3,2,1],
+  selectedCell: 27,
+  alertHandled: false,
+  lockRunning: false,
+  lockSeconds: 20 * 60,
+  lockTotal: 20 * 60,
+  blocksCompletedToday: 1,
+  briefPlaying: false,
+  briefIndex: 0,
+  captureDraft: "",
+  lastSyncNote: "Tailscale P2P · Synced"
+};
+
+let lockTimerHandle = null;
+let briefTimerHandle = null;
+
+function esc(s){return String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;")}
+function fmtMMSS(sec){
+  const m=Math.floor(sec/60), s=sec%60;
+  return String(m).padStart(2,"0")+":"+String(s).padStart(2,"0");
+}
+function courseStatus(c){
+  const pct = c.held ? (100*c.present/c.held) : 0;
+  const gap = 3*c.held - 4*c.present;
+  if(gap>0) return {pct, warn:true, text:`Attend next ${gap}h for 75%`};
+  return {pct, warn:false, text:`+${Math.floor(-gap/3)}h buffer`};
+}
+function parseCapture(raw){
+  const text=raw.trim();
+  if(!text) return null;
+  const low=text.toLowerCase();
+  const kind = /due|submit|record|deadline|exam|quiz/.test(low) ? "deadline" : (/class|lec/.test(low) ? "class" : "task");
+  const course = state.courses.find(c=>low.includes(c.short.toLowerCase()) || low.includes(c.code.toLowerCase()) || (low.includes(" c ")||low.startsWith("c ")||low.endsWith(" c")) && c.code==="A205EST04");
+  const timeMatch = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  let time="20:00";
+  if(timeMatch){
+    let h=parseInt(timeMatch[1],10);
+    const m=parseInt(timeMatch[2]||"0",10);
+    if(timeMatch[3]?.toLowerCase()==="pm" && h<12) h+=12;
+    if(timeMatch[3]?.toLowerCase()==="am" && h===12) h=0;
+    if(h>=0 && h<24 && m>=0 && m<60) time=String(h).padStart(2,"0")+":"+String(m).padStart(2,"0");
+  }
+  return {kind, subject:course?course.short:"Personal", title:text, time, minutes:kind==="deadline"?45:25};
+}
+function triggerSync(label){
+  state.lastSyncNote = label;
+  const badge=document.getElementById("syncBadge");
+  document.getElementById("syncText").textContent = label;
+  document.getElementById("dSyncState").textContent = label;
+  badge.classList.remove("pulsing");
+  void badge.offsetWidth;
+  badge.classList.add("pulsing");
+}
+
+/* =========================================================
+   AMBIENT WAVE CANVASES (Sky Blue + Warm Amber/Cream)
+   ========================================================= */
+function setupWaveCanvas(canvas, density){
+  const ctx = canvas.getContext("2d");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let w=0,h=0,raf=0,last=-1;
+  function resize(){
+    const rect=canvas.getBoundingClientRect();
+    w=rect.width||1; h=rect.height||1;
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    canvas.width=Math.round(w*dpr); canvas.height=Math.round(h*dpr);
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    draw(0);
+  }
+  function draw(t){
+    ctx.clearRect(0,0,w,h);
+    const boost = state.lockRunning ? 1.35 : 1;
+    const drift = Math.sin(t*0.58)*boost;
+    const swell = Math.sin(t*0.86)*boost;
+    ctx.lineWidth=0.72;
+    for(let i=0;i<density;i++){
+      const f=i/density;
+      ctx.beginPath();
+      ctx.moveTo(-6, h*(0.58+f*0.18+0.022*drift));
+      ctx.bezierCurveTo(
+        w*(0.34+0.07*swell), h*(0.55-f*0.22+0.07*swell),
+        w*(0.68-0.06*drift), h*(0.32+f*0.44-0.07*drift),
+        w+6, h*(0.42+f*0.11+0.03*swell)
+      );
+      const alpha = (0.03+0.25*Math.pow(1-f,6.5)).toFixed(3);
+      ctx.strokeStyle = i < 10
+        ? `rgba(255,223,180,${alpha})`
+        : `rgba(124,198,255,${alpha})`;
+      ctx.stroke();
+    }
+  }
+  function tick(now){
+    if(!document.hidden && !reduced.matches){
+      if(now-last>=33){ draw(now/1000); last=now; }
+      raf=requestAnimationFrame(tick);
+    }
+  }
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+  if(!reduced.matches) raf=requestAnimationFrame(tick);
+}
+
+/* =========================================================
+   RENDER: DAY WORKFLOW & TIMELINE
+   ========================================================= */
+function renderWorkflow(){
+  const rail = document.getElementById("beatsRail");
+  rail.innerHTML = BEATS.map((b,i)=>`
+    <button type="button" class="beat-pill" data-beat="${i}" aria-current="${i===state.beatIndex?"step":"false"}">
+      <div class="b-time"><span>${b.time}</span><span>${i+1}/${BEATS.length}</span></div>
+      <div class="b-name">${esc(b.label)}</div>
+      <div class="b-place">${esc(b.place)}</div>
+    </button>
+  `).join("");
+  rail.querySelectorAll("button").forEach(btn=>{
+    btn.onclick = () => selectBeat(Number(btn.dataset.beat));
+  });
+
+  const beat = BEATS[state.beatIndex];
+  document.getElementById("withoutTag").textContent = beat.withoutTag;
+  document.getElementById("withoutTitle").textContent = beat.withoutTitle;
+  document.getElementById("withoutList").innerHTML = beat.withoutBullets.map(x=>`<li>${esc(x)}</li>`).join("");
+  document.getElementById("withTag").textContent = beat.withTag;
+  document.getElementById("withTitle").textContent = beat.withTitle;
+  document.getElementById("withList").innerHTML = beat.withBullets.map(x=>`<li>${esc(x)}</li>`).join("");
+}
+
+function selectBeat(index){
+  state.beatIndex = (index + BEATS.length) % BEATS.length;
+  const beat = BEATS[state.beatIndex];
+  state.mobileView = beat.mobileView;
+  state.desktopView = beat.desktopView;
+  if(beat.id==="wake"){ state.entries = JSON.parse(JSON.stringify(INITIAL_ENTRIES)); state.alertHandled=false; stopLock(); }
+  if(beat.id==="class"){ state.courses[0].present=21; state.courses[0].held=28; stopLock(); }
+  if(beat.id==="gap"){ startLock(20*60, false); }
+  if(beat.id==="alert"){ state.alertHandled=false; stopLock(); }
+  if(beat.id==="desk"){
+    if(!state.entries.some(e=>e.id===99)) state.entries.push({id:99,time:"19:30",kind:"deadline",subject:"Prog in C",title:"Submit Lab Record #4 (WhatsApp)",done:false,minutes:45,pdf:"Lab_04_Pointers.pdf"});
+    state.alertHandled=true;
+    startLock(45*60, false);
+  }
+  if(beat.id==="close"){
+    state.entries.forEach(e=>{if(e.id<=4||e.id===99)e.done=true});
+    state.streak[27]=3; state.blocksCompletedToday=3; stopLock();
+  }
+  document.getElementById("dClock").textContent = "THU · " + beat.time;
+  renderAll();
+}
+
+/* =========================================================
+   RENDER: TELEMETRY SVG (28-day grid + glowing curve)
+   ========================================================= */
+function buildHeatmapHtml(compact){
+  const days = ["M","T","W","T","F","S","S"];
+  const cells = state.streak.map((lv,idx)=>{
+    const cls = ["heat-cell", lv===1?"lv1":lv===2?"lv2":lv===3?"lv3":"", idx===27?"today":""].filter(Boolean).join(" ");
+    const dayNum = idx - 2;
+    const label = idx===27 ? `Today · ${state.blocksCompletedToday} blocks locked` : `Dec ${Math.max(1,dayNum)} · ${lv} block${lv===1?"":"s"}`;
+    return `<button type="button" class="${cls}" data-cell="${idx}" aria-label="${label}" title="${label}"></button>`;
+  }).join("");
+  return `
+    <div class="dow-row">${days.map(d=>`<span>${d}</span>`).join("")}</div>
+    <div class="heat-grid">${cells}</div>
+  `;
+}
+
+function buildCurveSvg(uid){
+  const bonus = Math.min(20, state.blocksCompletedToday * 6);
+  const yEnd = 34 - bonus;
+  const path = `M 8 78 C 58 72, 92 66, 134 52 C 176 38, 224 44, 286 ${yEnd}`;
+  const area = `${path} L 286 98 L 8 98 Z`;
+  return `
+    <svg class="curve-box" viewBox="0 0 296 102" aria-label="7-day lock-in trajectory">
+      <defs>
+        <linearGradient id="area-${uid}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#7cc6ff" stop-opacity="0.32"/>
+          <stop offset="55%" stop-color="#f2aa52" stop-opacity="0.11"/>
+          <stop offset="100%" stop-color="#080b10" stop-opacity="0"/>
+        </linearGradient>
+        <filter id="glow-${uid}" x="-20%" y="-40%" width="140%" height="180%">
+          <feGaussianBlur stdDeviation="3.2" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+      </defs>
+      <path d="${area}" fill="url(#area-${uid})"/>
+      <path d="${path}" fill="none" stroke="#fff2dc" stroke-width="2.4" stroke-linecap="round" filter="url(#glow-${uid})"/>
+      <circle cx="8" cy="78" r="4" fill="#7cc6ff"/>
+      <circle cx="286" cy="${yEnd}" r="5.5" fill="#ffdfb4" filter="url(#glow-${uid})"/>
+    </svg>
+  `;
+}
+
+/* =========================================================
+   RENDER: MOBILE COCKPIT
+   ========================================================= */
+function renderMobile(){
+  const beat = BEATS[state.beatIndex];
+  const pill = document.getElementById("mSignalPill");
+  pill.className = "signal-pill " + (state.lockRunning ? "live" : (beat.signalMode==="live" ? "live" : beat.signalMode==="warn" ? "warn" : ""));
+  document.getElementById("mSignalText").textContent = state.lockRunning ? `LOCKED IN · ${fmtMMSS(state.lockSeconds)}` : beat.signal;
+  document.getElementById("mQuickS2").setAttribute("aria-pressed", state.mobileView==="s2");
+  document.getElementById("mQuickDay").setAttribute("aria-pressed", state.mobileView==="day");
+
+  const host = document.getElementById("mContent");
+  const pending = state.entries.filter(e=>!e.done);
+  const topTask = pending.find(e=>e.kind==="deadline") || pending[0];
+
+  if(state.mobileView === "lockin"){
+    const pct = Math.round(100 * (1 - state.lockSeconds / Math.max(1, state.lockTotal)));
+    host.innerHTML = `
+      <div class="lock-tunnel">
+        <div>
+          <div class="m-window-line"><span>FOCUS TUNNEL</span><span>${state.lockRunning?"RUNNING":"PAUSED"}</span></div>
+          <h2 class="m-hero-title">${esc(topTask ? topTask.title : beat.heroTitle)}</h2>
+          <p class="m-hero-sub">${esc(topTask ? `${topTask.subject} · No notifications, no tabs` : beat.heroSub)}</p>
+          <div class="lock-clock mono">${fmtMMSS(state.lockSeconds)}</div>
+          <div class="lock-ring-bar"><div class="lock-ring-fill" style="width:${pct}%"></div></div>
+        </div>
+        <div style="display:grid;gap:10px">
+          <button type="button" class="btn-lock" id="mToggleLock">${state.lockRunning ? "Pause tunnel" : "Start countdown"}</button>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn-ghost" style="flex:1" id="mCompleteBlock">Complete &amp; light grid</button>
+            <button type="button" class="btn-ghost" id="mExitLock">Exit</button>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById("mToggleLock").onclick = () => { state.lockRunning ? pauseLock() : resumeLock(); renderAll(); };
+    document.getElementById("mCompleteBlock").onclick = () => { completeTopBlock(); state.mobileView="cockpit"; renderAll(); };
+    document.getElementById("mExitLock").onclick = () => { stopLock(); state.mobileView="cockpit"; renderAll(); };
+    return;
+  }
+
+  if(state.mobileView === "s2"){
+    const phys = state.courses[0];
+    host.innerHTML = `
+      <h2 class="m-section-title">S2 Pulse</h2>
+      <div class="tele-card" style="display:flex;align-items:baseline;justify-content:space-between">
+        <div>
+          <div class="mono" style="font-size:11px;color:var(--sky)">AISAT · CSE 2026</div>
+          <div style="font-size:36px;font-weight:300;letter-spacing:-0.03em;margin-top:4px" class="num">8.42 <span style="font-size:14px;color:var(--text-3)">/ 10 SGPA</span></div>
+        </div>
+        <div class="mono" style="font-size:11px;color:${courseStatus(phys).warn?"var(--amber)":"var(--sky-bright)"}">Physics ${courseStatus(phys).pct.toFixed(1)}%</div>
+      </div>
+      <div class="tele-card">
+        <div class="tele-head"><strong>ATTENDANCE &amp; MARGIN</strong><span>75% RULE</span></div>
+        ${state.courses.map((c,i)=>{
+          const st=courseStatus(c);
+          return `
+            <div class="course-row">
+              <div class="c-badge">${esc(c.code.slice(4))}</div>
+              <div class="c-info">
+                <div class="c-name">${esc(c.short)}</div>
+                <div class="c-margin ${st.warn?"warn":"ok"}">${esc(st.text)}</div>
+                <div class="c-quick">
+                  <button type="button" data-att="${i}">+ Attended</button>
+                  <button type="button" data-miss="${i}">+ Missed</button>
+                </div>
+              </div>
+              <div class="c-pct">
+                <div style="color:${st.warn?"var(--amber)":"#fff"}">${st.pct.toFixed(1)}%</div>
+                <div style="font-size:10px;color:var(--text-3)">${c.present}/${c.held}h</div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    host.querySelectorAll("[data-att]").forEach(b=>b.onclick=()=>{
+      const c=state.courses[Number(b.dataset.att)]; c.present++; c.held++;
+      triggerSync(`Logged +1 ${c.short} → synced`); renderAll();
+    });
+    host.querySelectorAll("[data-miss]").forEach(b=>b.onclick=()=>{
+      const c=state.courses[Number(b.dataset.miss)]; c.held++;
+      triggerSync(`Logged miss ${c.short} → synced`); renderAll();
+    });
+    return;
+  }
+
+  if(state.mobileView === "day"){
+    host.innerHTML = `
+      <h2 class="m-section-title">Today's Runway</h2>
+      ${state.entries.map(e=>`
+        <div class="t-row ${e.done?"done":""}">
+          <span class="t-time">${esc(e.time)}</span>
+          <div class="t-body">
+            <div class="t-kind ${e.kind==="deadline"?"due":e.kind==="task"?"task":""}"><i></i>${esc(e.kind.toUpperCase())} · ${esc(e.subject)}</div>
+            <div class="t-title">${esc(e.title)}</div>
+          </div>
+          <button type="button" class="t-check" data-mtoggle="${e.id}" aria-label="Toggle ${esc(e.title)}">✓</button>
+        </div>
+      `).join("")}
+    `;
+    host.querySelectorAll("[data-mtoggle]").forEach(b=>b.onclick=()=>{
+      const e=state.entries.find(x=>x.id===Number(b.dataset.mtoggle));
+      if(e){ e.done=!e.done; triggerSync("Completion synced to PC"); renderAll(); }
+    });
+    return;
+  }
+
+  if(state.mobileView === "capture"){
+    const preview = parseCapture(state.captureDraft || "Submit C Lab record tomorrow 5pm");
+    host.innerHTML = `
+      <h2 class="m-section-title">Quick Capture</h2>
+      <p style="margin:-6px 0 14px;font-size:13px;color:var(--text-2)">Type one line. Phoenix extracts course, type, and clock—no multi-field forms.</p>
+      <input type="text" class="cap-input" id="mCapInput" placeholder="e.g. Submit C record tomorrow 5pm" value="${esc(state.captureDraft)}">
+      ${preview ? `<div class="cap-parsed" id="mCapParsed">DETECTED → ${esc(preview.kind.toUpperCase())} · ${esc(preview.subject)} · ${esc(preview.time)}</div>` : ""}
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button type="button" class="btn-lock" id="mCapSave">Commit to Runway</button>
+        <button type="button" class="btn-ghost" id="mCapBack">Cancel</button>
+      </div>
+    `;
+    const inp = document.getElementById("mCapInput");
+    inp.oninput = (ev) => {
+      state.captureDraft = ev.target.value;
+      const p = parseCapture(state.captureDraft);
+      const box = document.getElementById("mCapParsed");
+      if(box && p) box.textContent = `DETECTED → ${p.kind.toUpperCase()} · ${p.subject} · ${p.time}`;
+    };
+    document.getElementById("mCapSave").onclick = () => {
+      const p = parseCapture(state.captureDraft || "Submit C Lab record tomorrow 5pm");
+      if(p){
+        state.entries.push({id:Date.now(), time:p.time, kind:p.kind, subject:p.subject, title:p.title, done:false, minutes:p.minutes});
+        state.captureDraft = "";
+        state.mobileView = "day";
+        triggerSync(`Captured ${p.subject} → synced to PC`);
+        renderAll();
+      }
+    };
+    document.getElementById("mCapBack").onclick = () => { state.mobileView="cockpit"; renderAll(); };
+    return;
+  }
+
+  if(state.mobileView === "briefing"){
+    const lines = [
+      {head:true, text:"THURSDAY · MORNING PULSE"},
+      {head:false, text:"4 lectures scheduled. First is Discrete Math at 8:45 AM."},
+      {head:false, text:`Physics stands at ${courseStatus(state.courses[0]).pct.toFixed(1)}%—${courseStatus(state.courses[0]).text}.`},
+      {head:true, text:"ONE PRIORITY"},
+      {head:false, text:"Clear the C Lab Record tonight to keep Friday open."}
+    ];
+    host.innerHTML = `
+      <h2 class="m-section-title">Briefing</h2>
+      <div style="display:flex;gap:8px;margin-bottom:14px">
+        <button type="button" class="btn-lock" id="mBriefPlay">${state.briefPlaying?"Pause voice":"Play offline voice"}</button>
+        <button type="button" class="btn-ghost" id="mBriefClose">Done</button>
+      </div>
+      <div class="tele-card">
+        ${lines.map((l,idx)=>`<div class="brief-line ${l.head?"head":""} ${state.briefPlaying && state.briefIndex===idx?"active":""}">${esc(l.text)}</div>`).join("")}
+      </div>
+    `;
+    document.getElementById("mBriefPlay").onclick = () => { toggleBrief(lines.length); };
+    document.getElementById("mBriefClose").onclick = () => { stopBrief(); state.mobileView="cockpit"; renderAll(); };
+    return;
+  }
+
+  /* Default: Mobile Cockpit */
+  host.innerHTML = `
+    ${beat.alert && !state.alertHandled ? `
+      <div class="m-triage">
+        <div class="m-triage-top"><span>WHATSAPP · CSE-S2</span><span>NO BODY STORED</span></div>
+        <div class="m-triage-title">C Programming Lab Record #4 due Fri 17:00</div>
+        <p class="m-triage-sub">Detected course A205EST04 · Queue for tonight's 19:30 slot?</p>
+        <div class="m-triage-row">
+          <button type="button" class="m-triage-accept" id="mAcceptAlert">Schedule &amp; sync</button>
+          <button type="button" class="m-triage-drop" id="mDropAlert">Dismiss</button>
+        </div>
+      </div>
+    ` : ""}
+
+    <div class="m-hero">
+      <div class="m-window-line"><span>${esc(beat.heroWindow)}</span><span>${pending.length} LEFT</span></div>
+      <h2 class="m-hero-title">${esc(beat.heroTitle)}</h2>
+      <p class="m-hero-sub">${esc(beat.heroSub)}</p>
+      <div class="m-hero-actions">
+        <button type="button" class="btn-lock" id="mHeroPrimary">${esc(beat.heroBtn)}</button>
+        <button type="button" class="btn-ghost" id="mHeroCapture">+ Quick</button>
+      </div>
+    </div>
+
+    <div class="tele-card">
+      <div class="tele-head"><strong>CONSISTENCY</strong><span>28 DAYS · ${state.streak.filter(x=>x>0).length}/28 LIT</span></div>
+      ${buildHeatmapHtml(false)}
+      <div class="tele-foot"><span>${state.selectedCell===27 ? `TODAY · ${state.blocksCompletedToday} LOCKED` : `DEC ${Math.max(1,state.selectedCell-2)} · ${state.streak[state.selectedCell]} BLOCKS`}</span><span>STREAK 6D</span></div>
+    </div>
+
+    <div class="tele-card">
+      <div class="tele-head"><strong>MOMENTUM</strong><span>${courseStatus(state.courses[0]).pct.toFixed(1)}% PHYSICS</span></div>
+      ${buildCurveSvg("mob")}
+      <p class="insight-copy">${esc(beat.insight)}</p>
+    </div>
+  `;
+
+  document.getElementById("mHeroPrimary").onclick = () => {
+    if(beat.heroAction==="briefing") state.mobileView="briefing";
+    else if(beat.heroAction==="lockin") { startLock(20*60, true); state.mobileView="lockin"; }
+    else if(beat.heroAction==="s2") state.mobileView="s2";
+    else state.mobileView="day";
+    renderAll();
+  };
+  document.getElementById("mHeroCapture").onclick = () => { state.mobileView="capture"; renderAll(); };
+  host.querySelectorAll(".heat-cell").forEach(cell=>{
+    cell.onclick = () => {
+      state.selectedCell = Number(cell.dataset.cell);
+      renderMobile();
+    };
+  });
+  const acc = document.getElementById("mAcceptAlert");
+  if(acc) acc.onclick = () => {
+    state.alertHandled = true;
+    if(!state.entries.some(e=>e.id===99)) state.entries.push({id:99,time:"19:30",kind:"deadline",subject:"Prog in C",title:"Submit Lab Record #4 (WhatsApp)",done:false,minutes:45,pdf:"Lab_04_Pointers.pdf"});
+    triggerSync("Deadline queued & pushed to PC");
+    renderAll();
+  };
+  const drp = document.getElementById("mDropAlert");
+  if(drp) drp.onclick = () => { state.alertHandled = true; renderAll(); };
+}
+
+/* =========================================================
+   RENDER: DESKTOP COMMAND WORKSPACE
+   ========================================================= */
+function renderDesktop(){
+  document.querySelectorAll("#dNav button").forEach(b=>{
+    b.setAttribute("aria-current", b.dataset.dview===state.desktopView ? "page" : "false");
+  });
+
+  document.getElementById("dStreakBox").innerHTML = `
+    <div class="tele-head" style="margin-bottom:8px"><strong>28D GRID</strong><span>${state.blocksCompletedToday} TODAY</span></div>
+    ${buildHeatmapHtml(true)}
+  `;
+  document.getElementById("dPdfBox").innerHTML = `
+    <div class="tele-head" style="margin-bottom:6px"><strong>SYNCED PDFS</strong><span>LOCAL</span></div>
+    <div style="font-size:12px;color:var(--text-2);display:grid;gap:5px">
+      <div class="mono" style="font-size:11px;color:var(--amber-cream)">Lab_04_Pointers.pdf</div>
+      <div class="mono" style="font-size:11px;color:var(--text-3)">DM_Proofs_Set3.pdf</div>
+      <div class="mono" style="font-size:11px;color:var(--text-3)">Module2_WaveOptics.pdf</div>
+    </div>
+  `;
+
+  const arena = document.getElementById("dArena");
+  const beat = BEATS[state.beatIndex];
+  const pending = state.entries.filter(e=>!e.done);
+  const focusItem = pending.find(e=>e.kind==="deadline") || pending[0];
+
+  if(state.desktopView === "s2"){
+    arena.innerHTML = `
+      <div class="d-status-strip">
+        <div>
+          <h2 style="margin:0;font-size:22px;font-weight:400">AISAT CSE S2 · Live Standing</h2>
+          <div style="font-size:12px;color:var(--text-2);margin-top:3px">Projected SGPA 8.42 / 10 · 75% attendance rule active</div>
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px">
+        ${state.courses.map((c,i)=>{
+          const st=courseStatus(c);
+          return `
+            <div class="tele-card" style="margin:0;padding:14px">
+              <div class="tele-head"><strong>${esc(c.code)}</strong><span style="color:${st.warn?"var(--amber)":"var(--sky-bright)"}">${st.pct.toFixed(1)}%</span></div>
+              <div style="font-size:14px;font-weight:500;color:#fff;margin-bottom:4px">${esc(c.short)}</div>
+              <div style="font-size:12px;color:${st.warn?"var(--amber)":"var(--text-2)"};margin-bottom:10px">${esc(st.text)} · ${c.present}/${c.held}h</div>
+              <div class="c-quick">
+                <button type="button" data-datt="${i}">+ Attended</button>
+                <button type="button" data-dmiss="${i}">+ Missed</button>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    `;
+    arena.querySelectorAll("[data-datt]").forEach(b=>b.onclick=()=>{
+      const c=state.courses[Number(b.dataset.datt)]; c.present++; c.held++;
+      triggerSync(`PC updated ${c.short} → synced to Phone`); renderAll();
+    });
+    arena.querySelectorAll("[data-dmiss]").forEach(b=>b.onclick=()=>{
+      const c=state.courses[Number(b.dataset.dmiss)]; c.held++;
+      triggerSync(`PC logged miss ${c.short} → synced to Phone`); renderAll();
+    });
+  } else if(state.desktopView === "timeline"){
+    arena.innerHTML = `
+      <div class="d-status-strip">
+        <h2 style="margin:0;font-size:22px;font-weight:400">Thursday Runway · ${pending.length} left</h2>
+        <span class="mono" style="font-size:11px;color:var(--sky)">${beat.time}</span>
+      </div>
+      <div>
+        ${state.entries.map(e=>`
+          <div class="t-row ${e.done?"done":""}">
+            <span class="t-time">${esc(e.time)}</span>
+            <div class="t-body">
+              <div class="t-kind ${e.kind==="deadline"?"due":e.kind==="task"?"task":""}"><i></i>${esc(e.kind.toUpperCase())} · ${esc(e.subject)} · ${e.minutes}m</div>
+              <div class="t-title">${esc(e.title)}</div>
+            </div>
+            <button type="button" class="t-check" data-dtoggle="${e.id}" aria-label="Toggle ${esc(e.title)}">✓</button>
+          </div>
+        `).join("")}
+      </div>
+    `;
+    arena.querySelectorAll("[data-dtoggle]").forEach(b=>b.onclick=()=>{
+      const e=state.entries.find(x=>x.id===Number(b.dataset.dtoggle));
+      if(e){ e.done=!e.done; triggerSync("PC completion synced to Phone"); renderAll(); }
+    });
+  } else if(state.desktopView === "briefing"){
+    arena.innerHTML = `
+      <div class="d-status-strip">
+        <h2 style="margin:0;font-size:22px;font-weight:400">Daily Briefing</h2>
+        <button type="button" class="step-btn" id="dBriefBtn">${state.briefPlaying?"Pause":"Play transcript"}</button>
+      </div>
+      <div class="tele-card" style="margin:0">
+        <div class="brief-line head">LECTURES</div>
+        <div class="brief-line ${state.briefPlaying?"active":""}">08:45 Discrete Math · 10:30 Physics · 12:00 Programming in C</div>
+        <div class="brief-line head">CRITICAL MARGIN</div>
+        <div class="brief-line">Physics is at ${courseStatus(state.courses[0]).pct.toFixed(1)}% (${courseStatus(state.courses[0]).text}).</div>
+        <div class="brief-line head">TONIGHT'S ANCHOR</div>
+        <div class="brief-line">Lock in 45m on ${esc(focusItem?focusItem.title:"Discrete Math proofs")}.</div>
+      </div>
+    `;
+    document.getElementById("dBriefBtn").onclick = () => toggleBrief(5);
+  } else {
+    arena.innerHTML = `
+      <div class="d-status-strip">
+        <form class="d-capture-form" id="dCapForm">
+          <input type="text" id="dCapInput" placeholder="Quick capture: e.g. Submit Physics record fri 5pm">
+          <button type="submit">Add</button>
+        </form>
+      </div>
+
+      <div class="d-focus-card">
+        <div class="d-focus-top">
+          <span class="mono" style="font-size:11px;color:var(--sky)">${state.lockRunning?"ACTIVE LOCK-IN":"NEXT PRIORITY BLOCK"}</span>
+          <span class="mono" style="font-size:11px;color:var(--amber-cream)">${pending.length} ITEMS REMAINING</span>
+        </div>
+        <h2 class="d-focus-title">${esc(focusItem ? focusItem.title : "All clear for today")}</h2>
+        <p class="d-focus-meta">${esc(focusItem ? `${focusItem.subject} · Scheduled ${focusItem.time} · ${focusItem.minutes} min block` : "Nothing urgent remaining. Your trajectory is climbing.")}</p>
+        ${focusItem?.pdf ? `<div class="d-pdf-pill">Synced PDF attached · ${esc(focusItem.pdf)}</div><br>` : ""}
+        <div class="d-focus-bar">
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="btn-lock" style="flex:none" id="dLockBtn">${state.lockRunning ? "Pause Lock-In" : "Enter Lock-In"}</button>
+            ${focusItem ? `<button type="button" class="btn-ghost" id="dDoneBtn">Mark Complete</button>` : ""}
+          </div>
+          <div class="d-timer-readout">${fmtMMSS(state.lockSeconds)}</div>
+        </div>
+      </div>
+
+      <div class="tele-card" style="margin:0">
+        <div class="tele-head"><strong>7-DAY EXECUTION TRAJECTORY</strong><span>${state.blocksCompletedToday} BLOCKS TODAY</span></div>
+        ${buildCurveSvg("desk")}
+        <p class="insight-copy">${esc(beat.insight)}</p>
+      </div>
+    `;
+    document.getElementById("dCapForm").onsubmit = (ev) => {
+      ev.preventDefault();
+      const val = document.getElementById("dCapInput").value;
+      const p = parseCapture(val);
+      if(p){
+        state.entries.push({id:Date.now(), time:p.time, kind:p.kind, subject:p.subject, title:p.title, done:false, minutes:p.minutes});
+        triggerSync(`PC captured ${p.subject} → synced to Phone`);
+        renderAll();
+      }
+    };
+    document.getElementById("dLockBtn").onclick = () => {
+      state.lockRunning ? pauseLock() : resumeLock();
+      renderAll();
+    };
+    const dDone = document.getElementById("dDoneBtn");
+    if(dDone) dDone.onclick = () => { completeTopBlock(); renderAll(); };
+  }
+
+  /* Right Runway */
+  const runway = document.getElementById("dRunway");
+  const atRisk = state.courses.slice(0,3);
+  runway.innerHTML = `
+    <h4>Upcoming Today</h4>
+    <div>
+      ${state.entries.slice(0,4).map(e=>`
+        <div class="t-row ${e.done?"done":""}" style="padding:9px 10px">
+          <span class="t-time" style="width:38px;font-size:11px">${esc(e.time)}</span>
+          <div class="t-body">
+            <div class="t-title" style="font-size:12.5px">${esc(e.title)}</div>
+          </div>
+          <button type="button" class="t-check" style="width:22px;height:22px;font-size:11px" data-rtoggle="${e.id}" aria-label="Toggle">✓</button>
+        </div>
+      `).join("")}
+    </div>
+    <h4 style="margin-top:4px">S2 Attendance Watch</h4>
+    <div class="d-s2-mini">
+      ${atRisk.map(c=>{
+        const st=courseStatus(c);
+        return `
+          <div class="d-s2-item">
+            <div>
+              <div class="name">${esc(c.short)}</div>
+              <div class="sub ${st.warn?"warn":""}">${esc(st.text)}</div>
+            </div>
+            <div class="mono" style="font-size:12px;color:${st.warn?"var(--amber)":"#fff"}">${st.pct.toFixed(1)}%</div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+  runway.querySelectorAll("[data-rtoggle]").forEach(b=>b.onclick=()=>{
+    const e=state.entries.find(x=>x.id===Number(b.dataset.rtoggle));
+    if(e){ e.done=!e.done; triggerSync("Runway synced across devices"); renderAll(); }
+  });
+}
+
+/* =========================================================
+   TIMERS & RADIAL WHEEL INTERACTION
+   ========================================================= */
+function startLock(secs, run){
+  clearInterval(lockTimerHandle);
+  state.lockTotal = secs;
+  state.lockSeconds = secs;
+  state.lockRunning = run;
+  if(run) lockTimerHandle = setInterval(tickLock, 1000);
+}
+function resumeLock(){
+  clearInterval(lockTimerHandle);
+  state.lockRunning = true;
+  lockTimerHandle = setInterval(tickLock, 1000);
+}
+function pauseLock(){
+  state.lockRunning = false;
+  clearInterval(lockTimerHandle);
+}
+function stopLock(){
+  pauseLock();
+  state.lockSeconds = state.lockTotal;
+}
+function tickLock(){
+  if(state.lockSeconds>0){ state.lockSeconds--; renderMobile(); renderDesktop(); }
+  else { completeTopBlock(); renderAll(); }
+}
+function completeTopBlock(){
+  pauseLock();
+  const next = state.entries.find(e=>!e.done && e.kind!=="class") || state.entries.find(e=>!e.done);
+  if(next) next.done = true;
+  state.blocksCompletedToday++;
+  state.streak[27] = Math.min(3, state.streak[27]+1);
+  triggerSync("Block completed · Grid lit & synced");
+}
+function toggleBrief(len){
+  clearInterval(briefTimerHandle);
+  state.briefPlaying = !state.briefPlaying;
+  if(state.briefPlaying){
+    briefTimerHandle = setInterval(()=>{
+      state.briefIndex = (state.briefIndex+1) % len;
+      renderMobile(); renderDesktop();
+    }, 1800);
+  }
+  renderMobile(); renderDesktop();
+}
+function stopBrief(){
+  state.briefPlaying=false;
+  clearInterval(briefTimerHandle);
+}
+
+/* Radial Wheel: supports BOTH press-hold-drag-release AND click-to-toggle */
+(function initWheel(){
+  const btn = document.getElementById("emblemBtn");
+  const dock = document.getElementById("emblemDock");
+  const hint = document.getElementById("emblemHint");
+  const layer = document.getElementById("wheelLayer");
+  const scrim = document.getElementById("wheelScrim");
+  const readout = document.getElementById("wheelReadout");
+  const wedges = Array.from(document.querySelectorAll(".wheel-wedge"));
+  const cancelCap = document.getElementById("wheelCancel");
+  const labels = {
+    lockin:"12:00 · Enter Lock-In",
+    capture:"03:00 · Quick Capture",
+    briefing:"06:00 · Voice Briefing",
+    s2:"09:00 · S2 & Day Runway"
+  };
+
+  let isOpen = false;
+  let wasOpenOnDown = false;
+  let dragging = false;
+  let downTime = 0;
+
+  function setOpen(open){
+    isOpen = open;
+    btn.classList.toggle("open", open);
+    dock.classList.toggle("wheel-open", open);
+    hint.classList.toggle("hidden", open);
+    layer.classList.toggle("open", open);
+    scrim.classList.toggle("open", open);
+    layer.setAttribute("aria-hidden", String(!open));
+    if(!open) setHover(null);
+  }
+  function setHover(action){
+    wedges.forEach(w=>w.classList.toggle("active", w.dataset.action===action));
+    cancelCap.classList.toggle("active", action==="cancel");
+    readout.textContent = action && labels[action] ? labels[action] : (action==="cancel" ? "Release to cancel" : "Drag or tap a sector");
+  }
+  function pickAction(action){
+    setOpen(false);
+    if(!action || action==="cancel") return;
+    if(action==="lockin"){ startLock(20*60, true); state.mobileView="lockin"; }
+    else if(action==="capture"){ state.mobileView="capture"; }
+    else if(action==="briefing"){ state.mobileView="briefing"; }
+    else if(action==="s2"){ state.mobileView = state.mobileView==="s2" ? "day" : "s2"; }
+    renderAll();
+  }
+  function actionFromPoint(cx, cy){
+    const r = layer.getBoundingClientRect();
+    const dx = cx - (r.left + r.width/2);
+    const dy = cy - (r.top + r.height/2);
+    const dist = Math.hypot(dx, dy);
+    if(dist < 34) return "cancel";
+    if(dist > 130) return null;
+    const deg = (Math.atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+    if(deg >= 225 && deg < 315) return "lockin";
+    if(deg >= 315 || deg < 45) return "capture";
+    if(deg >= 45 && deg < 135) return "briefing";
+    return "s2";
+  }
+
+  btn.addEventListener("pointerdown", e=>{
+    e.preventDefault();
+    downTime = performance.now();
+    wasOpenOnDown = isOpen;
+    dragging = true;
+    if(!isOpen) setOpen(true);
+    btn.setPointerCapture?.(e.pointerId);
+  });
+  window.addEventListener("pointermove", e=>{
+    if(!dragging) return;
+    setHover(actionFromPoint(e.clientX, e.clientY));
+  });
+  window.addEventListener("pointerup", e=>{
+    if(!dragging) return;
+    dragging = false;
+    const held = performance.now() - downTime;
+    const act = actionFromPoint(e.clientX, e.clientY);
+    if(held > 210){
+      if(act) pickAction(act);
+      else setOpen(false);
+    } else if(wasOpenOnDown){
+      setOpen(false);
+    }
+  });
+
+  wedges.forEach(w=>{
+    w.addEventListener("mouseenter", ()=>setHover(w.dataset.action));
+    w.addEventListener("click", ()=>pickAction(w.dataset.action));
+  });
+  cancelCap.addEventListener("click", ()=>setOpen(false));
+  scrim.addEventListener("click", ()=>setOpen(false));
+})();
+
+/* =========================================================
+   CONTROLS & BOOT
+   ========================================================= */
+function renderAll(){
+  renderWorkflow();
+  renderMobile();
+  renderDesktop();
+}
+
+document.querySelectorAll(".mode-tabs button").forEach(btn=>{
+  btn.onclick = () => {
+    state.mode = btn.dataset.mode;
+    document.querySelectorAll(".mode-tabs button").forEach(b=>b.setAttribute("aria-pressed", String(b===btn)));
+    const grid = document.getElementById("previewsGrid");
+    grid.className = "previews-grid" + (state.mode==="mobile" ? " only-mobile" : state.mode==="desktop" ? " only-desktop" : "");
+  };
+});
+
+document.getElementById("mQuickS2").onclick = () => {
+  state.mobileView = state.mobileView==="s2" ? "cockpit" : "s2";
+  renderMobile();
+};
+document.getElementById("mQuickDay").onclick = () => {
+  state.mobileView = state.mobileView==="day" ? "cockpit" : "day";
+  renderMobile();
+};
+document.querySelectorAll("#dNav button").forEach(b=>{
+  b.onclick = () => { state.desktopView = b.dataset.dview; renderDesktop(); };
+});
+
+document.getElementById("prevBeat").onclick = () => selectBeat(state.beatIndex - 1);
+document.getElementById("nextBeat").onclick = () => selectBeat(state.beatIndex + 1);
+window.addEventListener("keydown", e=>{
+  if(document.activeElement?.tagName==="INPUT") return;
+  if(e.key==="ArrowLeft") selectBeat(state.beatIndex - 1);
+  else if(e.key==="ArrowRight") selectBeat(state.beatIndex + 1);
+  else if(e.key===" "){ e.preventDefault(); state.lockRunning ? pauseLock() : resumeLock(); renderAll(); }
+  else if(/^[1-4]$/.test(e.key)){
+    state.desktopView = ["command","timeline","s2","briefing"][Number(e.key)-1];
+    renderDesktop();
+  }
+});
+
+setupWaveCanvas(document.getElementById("phoneCanvas"), 64);
+setupWaveCanvas(document.getElementById("desktopCanvas"), 72);
+renderAll();
+</script>
+</body>
+</html>

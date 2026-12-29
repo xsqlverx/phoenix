@@ -1,8 +1,15 @@
-use crate::semester::*;
-use crate::{link, store::Study};
+use crate::{
+    link,
+    materials::{root_directory, scan_pdfs, LocalPdf},
+    semester::*,
+    store::Study,
+    telemetry::{next_priority, parse_quick_capture},
+    theme,
+    views,
+};
 use chrono::{Datelike, Days, Local, Months, NaiveDate};
 use phoenix_study::{token, Agenda, DataResult, Entry, LIMIT};
-use std::{fs, io::Read, path::PathBuf};
+use std::{fs, io::Read, path::PathBuf, time::Instant};
 use windows::{
     core::{w, PWSTR},
     Win32::{
@@ -10,6 +17,7 @@ use windows::{
         UI::{Controls::Dialogs::*, WindowsAndMessaging::*},
     },
 };
+
 unsafe fn choose(hwnd: HWND, save: bool) -> Option<PathBuf> {
     let mut buf = [0u16; 4096];
     let mut ofn = OPENFILENAMEW {
@@ -42,19 +50,35 @@ unsafe fn choose(hwnd: HWND, save: bool) -> Option<PathBuf> {
     )))
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+#[allow(dead_code)]
 pub enum Action {
-    None,
+    Idle,
+    Tab(usize),
+    ToggleNav,
+    CloseNav,
     Date(NaiveDate),
+    DateJump(NaiveDate),
     Week(i32),
     Month(i32),
     Scroll(i32),
     Expand(usize),
     Done(usize),
+    ToggleTodayDone(usize),
     Edit(usize),
     Budget(u16),
     Another,
     Pause,
+    StartLock,
+    ToggleLockPause,
+    FinishLock,
+    CancelLock,
+    FocusCapture,
+    SubmitCapture,
+    SelectCourse(usize),
+    AttendDelta(usize, i32, i32),
+    OpenPdf(usize),
+    OpenPdfRoot,
     Add,
     Cancel,
     Field(usize),
@@ -71,6 +95,7 @@ pub enum Action {
     CoursePage(usize),
     CourseFiles(usize),
 }
+
 pub struct Tile {
     pub x: f32,
     pub y: f32,
@@ -79,20 +104,108 @@ pub struct Tile {
     pub radius: f32,
     pub color: u32,
     pub opacity: f32,
+    pub border_color: u32,
+    pub border_opacity: f32,
+    pub border_width: f32,
     pub text: String,
     pub size: f32,
     pub fg: u32,
     pub center: bool,
+    pub right: bool,
+    pub mono: bool,
+    pub mdl2: bool,
+    pub bold: bool,
+    pub pad_x: f32,
     pub action: Action,
     pub lane: u8,
 }
+
+#[derive(Clone, Debug)]
+pub struct TrajectoryScene {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub scores: Vec<f32>,
+    pub labels: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct BarScene {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub ratio: f32,
+    pub color: u32,
+    pub track_color: u32,
+}
+
 pub struct Scene {
     pub tiles: Vec<Tile>,
-    lane: u8,
+    pub overlay_tiles: Vec<Tile>,
+    pub curves: Vec<TrajectoryScene>,
+    pub bars: Vec<BarScene>,
+    pub logo_box: Option<(f32, f32, f32)>,
+    pub overlay_logo_box: Option<(f32, f32, f32)>,
+    pub nav_anchor: Option<(f32, f32, f32, f32)>,
+    pub overlay_nav_anchor: Option<(f32, f32, f32, f32)>,
+    pub nav_drawer: Option<(f32, f32, f32, f32, f32)>,
+    pub lane: u8,
+    in_overlay: bool,
 }
+
 impl Scene {
-    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, c: u32, a: f32, action: Action) {
-        self.tiles.push(Tile {
+    pub(crate) fn new() -> Self {
+        Self {
+            tiles: vec![],
+            overlay_tiles: vec![],
+            curves: vec![],
+            bars: vec![],
+            logo_box: None,
+            overlay_logo_box: None,
+            nav_anchor: None,
+            overlay_nav_anchor: None,
+            nav_drawer: None,
+            lane: 0,
+            in_overlay: false,
+        }
+    }
+
+    pub(crate) fn set_overlay(&mut self, on: bool) {
+        self.in_overlay = on;
+    }
+
+    fn push_tile(&mut self, tile: Tile) {
+        if self.in_overlay {
+            self.overlay_tiles.push(tile);
+        } else {
+            self.tiles.push(tile);
+        }
+    }
+
+    fn last_tile_mut(&mut self) -> &mut Tile {
+        if self.in_overlay {
+            self.overlay_tiles.last_mut().unwrap()
+        } else {
+            self.tiles.last_mut().unwrap()
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn rect(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        c: u32,
+        a: f32,
+        action: Action,
+    ) {
+        let lane = if self.in_overlay { 0 } else { self.lane };
+        self.push_tile(Tile {
             x,
             y,
             w,
@@ -100,63 +213,280 @@ impl Scene {
             radius: r,
             color: c,
             opacity: a,
+            border_color: 0,
+            border_opacity: 0.,
+            border_width: 0.,
             text: String::new(),
             size: 0.,
             fg: 0,
             center: false,
+            right: false,
+            mono: false,
+            mdl2: false,
+            bold: false,
+            pad_x: 0.,
             action,
-            lane: self.lane,
+            lane,
         });
     }
-    fn label(&mut self, x: f32, y: f32, w: f32, size: f32, fg: u32, text: impl Into<String>) {
-        self.tiles.push(Tile {
-            x,
-            y: y - size * 0.8,
-            w,
-            h: size * 1.6,
-            radius: 0.,
-            color: 0,
-            opacity: 0.,
-            text: text.into(),
-            size,
-            fg,
-            center: false,
-            action: Action::None,
-            lane: self.lane,
-        });
-    }
-    fn button(&mut self, x: f32, y: f32, w: f32, h: f32, text: &str, action: Action, on: bool) {
-        self.rect(
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn card(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        r: f32,
+        c: u32,
+        a: f32,
+        bc: u32,
+        ba: f32,
+        action: Action,
+    ) {
+        let lane = if self.in_overlay { 0 } else { self.lane };
+        self.push_tile(Tile {
             x,
             y,
             w,
             h,
-            h / 2.,
-            if on { 0x6f17e2 } else { 0xc9b6ff },
-            if on { 1. } else { 0.09 },
+            radius: r,
+            color: c,
+            opacity: a,
+            border_color: bc,
+            border_opacity: ba,
+            border_width: 0.9,
+            text: String::new(),
+            size: 0.,
+            fg: 0,
+            center: false,
+            right: false,
+            mono: false,
+            mdl2: false,
+            bold: false,
+            pad_x: 0.,
+            action,
+            lane,
+        });
+    }
+
+    pub(crate) fn label(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        let lane = if self.in_overlay { 0 } else { self.lane };
+        self.push_tile(Tile {
+            x,
+            y,
+            w,
+            h: size * 1.45,
+            radius: 0.,
+            color: 0,
+            opacity: 0.,
+            border_color: 0,
+            border_opacity: 0.,
+            border_width: 0.,
+            text: text.into(),
+            size,
+            fg,
+            center: false,
+            right: false,
+            mono: false,
+            mdl2: false,
+            bold: false,
+            pad_x: 0.,
+            action: Action::Idle,
+            lane,
+        });
+    }
+
+    pub(crate) fn label_bold(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        self.last_tile_mut().bold = true;
+    }
+
+    pub(crate) fn mono_label(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        self.last_tile_mut().mono = true;
+    }
+
+    pub(crate) fn mono_right(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        let t = self.last_tile_mut();
+        t.mono = true;
+        t.right = true;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mono_center(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        let t = self.last_tile_mut();
+        t.h = h;
+        t.mono = true;
+        t.center = true;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn bold_center(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        let t = self.last_tile_mut();
+        t.h = h;
+        t.bold = true;
+        t.center = true;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn mdl2_center(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        let t = self.last_tile_mut();
+        t.h = h;
+        t.mdl2 = true;
+        t.center = true;
+    }
+
+    pub(crate) fn wrapped(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        size: f32,
+        fg: u32,
+        text: impl Into<String>,
+    ) {
+        self.label(x, y, w, size, fg, text);
+        self.last_tile_mut().h = h.max(size * 2.4);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn button(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        text: &str,
+        action: Action,
+        on: bool,
+    ) {
+        self.card(
+            x,
+            y,
+            w,
+            h,
+            (h * 0.5).min(10.),
+            if on {
+                theme::SKY_BRIGHT
+            } else {
+                theme::SURFACE_ALT
+            },
+            if on { 0.96 } else { 0.88 },
+            if on { theme::SKY } else { theme::BORDER },
+            if on { 0.65 } else { 0.13 },
             action,
         );
-        self.label(
+        self.bold_center(
             x,
-            y + h / 2.,
+            y,
             w,
-            if text == "+" { 26. } else { 14. },
-            0xf6f1ff,
+            h,
+            if text == "+" { 16. } else { 9.5 },
+            if on { theme::BG } else { theme::TEXT_PRIMARY },
             text,
         );
-        self.tiles.last_mut().unwrap().center = true;
     }
-    pub fn hit(&self, x: f32, y: f32) -> Action {
+
+    pub fn hit_with_nav(&self, x: f32, y: f32, nav_open: bool) -> Action {
+        if nav_open {
+            if let Some(hit) = self
+                .overlay_tiles
+                .iter()
+                .rev()
+                .find(|t| {
+                    t.action != Action::Idle
+                        && x >= t.x
+                        && x < t.x + t.w
+                        && y >= t.y
+                        && y < t.y + t.h
+                })
+                .map(|t| t.action)
+            {
+                return hit;
+            }
+            if let Some((dx, dy, _, ew, dh)) = self.nav_drawer {
+                if x >= dx && x < dx + ew && y >= dy && y < dy + dh {
+                    return Action::Idle;
+                }
+            }
+            return Action::CloseNav;
+        }
         self.tiles
             .iter()
             .rev()
             .find(|t| {
-                t.action != Action::None && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h
+                t.action != Action::Idle && x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h
             })
             .map(|t| t.action)
-            .unwrap_or(Action::None)
+            .unwrap_or(Action::Idle)
     }
 }
+
 const TYPE: [&str; 10] = [
     "",
     "class",
@@ -169,9 +499,7 @@ const TYPE: [&str; 10] = [
     "predicted",
     "confirmed",
 ];
-const VIOLET: u32 = 0xc6a4ff;
-const DIM: u32 = 0xc5bad4;
-const WHITE: u32 = 0xfaf8ff;
+
 struct Editor {
     original: Option<Entry>,
     values: [String; 6],
@@ -181,6 +509,7 @@ struct Editor {
     replace: bool,
     high: Option<u16>,
 }
+
 impl Editor {
     fn new(row: Option<Entry>) -> Self {
         let mut e = Self {
@@ -208,6 +537,7 @@ impl Editor {
         }
         e
     }
+
     fn apply(&self, day: NaiveDate, next: &mut Study) -> DataResult<()> {
         if let Some(i) = self.course {
             estimate(i, &self.values)?;
@@ -288,25 +618,37 @@ impl Editor {
         Ok(())
     }
 }
+
 pub struct Calendar {
     pub day: NaiveDate,
     choice: usize,
-    paused: bool,
     offset: usize,
     expanded: Option<usize>,
     editor: Option<Editor>,
     pub settings: bool,
-    reveal: bool,
-    note: String,
+    pub reveal: bool,
+    pub note: String,
     pub direction: f32,
     pub changed: f32,
     pub scene: Scene,
+    pub nav_open: bool,
+    pub capture_active: bool,
+    pub capture_text: String,
+    capture_high: Option<u16>,
+    pub s2_selected: usize,
+    pub pdfs: Vec<LocalPdf>,
+    pub lock_running: bool,
+    pub lock_paused: bool,
+    lock_total_secs: u32,
+    lock_accumulated_secs: u32,
+    lock_resumed_at: Option<Instant>,
+    pub lock_target_id: Option<String>,
 }
+
 impl Default for Calendar {
     fn default() -> Self {
         Self {
             choice: 0,
-            paused: true,
             day: Local::now().date_naive(),
             offset: 0,
             expanded: None,
@@ -316,17 +658,56 @@ impl Default for Calendar {
             note: String::new(),
             direction: 1.,
             changed: -1.,
-            scene: Scene {
-                tiles: vec![],
-                lane: 0,
-            },
+            scene: Scene::new(),
+            nav_open: false,
+            capture_active: false,
+            capture_text: String::new(),
+            capture_high: None,
+            s2_selected: 0,
+            pdfs: scan_pdfs(12),
+            lock_running: false,
+            lock_paused: false,
+            lock_total_secs: 25 * 60,
+            lock_accumulated_secs: 0,
+            lock_resumed_at: None,
+            lock_target_id: None,
         }
     }
 }
+
 impl Calendar {
     pub fn editing(&self) -> bool {
         self.editor.is_some()
     }
+
+    pub fn is_typing(&self) -> bool {
+        self.editor.is_some() || self.capture_active
+    }
+
+    pub fn is_timer_ticking(&self) -> bool {
+        self.lock_running && !self.lock_paused
+    }
+
+    pub fn lock_remaining_secs(&self) -> u32 {
+        let elapsed = self.lock_accumulated_secs
+            + self
+                .lock_resumed_at
+                .map_or(0, |t| t.elapsed().as_secs() as u32);
+        self.lock_total_secs.saturating_sub(elapsed)
+    }
+
+    pub fn lock_progress(&self) -> f32 {
+        if self.lock_total_secs == 0 {
+            0.
+        } else {
+            1. - (self.lock_remaining_secs() as f32 / self.lock_total_secs as f32).clamp(0., 1.)
+        }
+    }
+
+    pub fn refresh_pdfs(&mut self) {
+        self.pdfs = scan_pdfs(12);
+    }
+
     pub fn reset(&mut self) {
         self.editor = None;
         self.settings = false;
@@ -334,7 +715,17 @@ impl Calendar {
         self.note.clear();
         self.expanded = None;
         self.offset = 0;
+        self.capture_active = false;
     }
+
+    pub fn synced(&mut self) {
+        self.expanded = None;
+    }
+
+    pub fn hide_code(&mut self) {
+        self.reveal = false;
+    }
+
     pub fn select(&mut self, day: NaiveDate) {
         if (2000..=2099).contains(&day.year()) {
             self.direction = if day < self.day { -1. } else { 1. };
@@ -343,6 +734,30 @@ impl Calendar {
             self.expanded = None;
         }
     }
+
+    pub fn capture_character(&mut self, key: u16) {
+        if key == 8 {
+            self.capture_text.pop();
+            return;
+        }
+        if key < 32 {
+            return;
+        }
+        if (0xd800..=0xdbff).contains(&key) {
+            self.capture_high = Some(key);
+            return;
+        }
+        let Some(c) = char::decode_utf16(self.capture_high.take().into_iter().chain([key]))
+            .next()
+            .and_then(Result::ok)
+        else {
+            return;
+        };
+        if !c.is_control() && self.capture_text.chars().count() < 80 {
+            self.capture_text.push(c);
+        }
+    }
+
     pub fn character(&mut self, key: u16) {
         if let Some(ed) = self.editor.as_mut() {
             let f = ed.focus;
@@ -421,22 +836,150 @@ impl Calendar {
             }
         }
     }
+
     pub fn act(&mut self, action: Action, study: &mut Study) -> DataResult<()> {
         use Action::*;
         self.note.clear();
         self.direction = 0.;
         match action {
-            Budget(n) => {
-                let mut next=study.clone();
-                next.focus_minutes=n;
-                next.save()?;
-                *study=next;
-                self.choice=0;
-                self.paused=false;
+            ToggleNav => {
+                self.nav_open = !self.nav_open;
+                self.capture_active = false;
+                if self.nav_open {
+                    self.refresh_pdfs();
+                }
             }
-            Another => self.choice=self.choice.wrapping_add(1),
-            Pause => self.paused=!self.paused,
-            Date(day) => self.select(day),
+            CloseNav => {
+                self.nav_open = false;
+            }
+            Budget(n) => {
+                let mut next = study.clone();
+                next.focus_minutes = n;
+                next.save()?;
+                *study = next;
+                self.choice = 0;
+            }
+            Another => self.choice = self.choice.wrapping_add(1),
+            StartLock => {
+                let now = Local::now();
+                let budget = study.effective_focus_minutes();
+                let (hero, _, _) = next_priority(&study.agenda, now, budget);
+                self.lock_target_id = hero.map(|idx| study.agenda.entries[idx].id.clone());
+                self.lock_total_secs = u32::from(budget) * 60;
+                self.lock_accumulated_secs = 0;
+                self.lock_resumed_at = Some(Instant::now());
+                self.lock_paused = false;
+                self.lock_running = true;
+                self.capture_active = false;
+            }
+            ToggleLockPause => {
+                if self.lock_running {
+                    if self.lock_paused {
+                        self.lock_resumed_at = Some(Instant::now());
+                        self.lock_paused = false;
+                    } else {
+                        if let Some(t) = self.lock_resumed_at.take() {
+                            self.lock_accumulated_secs = self
+                                .lock_accumulated_secs
+                                .saturating_add(t.elapsed().as_secs() as u32);
+                        }
+                        self.lock_paused = true;
+                    }
+                }
+            }
+            FinishLock => {
+                if self.lock_running {
+                    let elapsed = self.lock_accumulated_secs
+                        + self
+                            .lock_resumed_at
+                            .map_or(0, |t| t.elapsed().as_secs() as u32);
+                    let mins = ((elapsed + 30) / 60).max(1).min(180);
+                    let today = Local::now().date_naive().to_string();
+                    let mut next = study.clone();
+                    next.record_focus(&today, mins);
+                    if let Some(target_id) = &self.lock_target_id {
+                        if let Some(row) =
+                            next.agenda.entries.iter_mut().find(|e| &e.id == target_id)
+                        {
+                            if !row.done {
+                                row.toggle();
+                            }
+                        }
+                    }
+                    next.save()?;
+                    *study = next;
+                    self.lock_running = false;
+                    self.lock_paused = false;
+                    self.lock_resumed_at = None;
+                    self.lock_target_id = None;
+                    self.note = format!("Logged {mins}m deep focus.");
+                }
+            }
+            CancelLock => {
+                self.lock_running = false;
+                self.lock_paused = false;
+                self.lock_resumed_at = None;
+                self.lock_target_id = None;
+                self.note = "Lock-In ended.".into();
+            }
+            FocusCapture => {
+                self.capture_active = true;
+            }
+            SubmitCapture => {
+                let today = Local::now().date_naive();
+                if let Some(entry) = parse_quick_capture(&self.capture_text, today) {
+                    let title = entry.title.clone();
+                    let mut next = study.clone();
+                    next.agenda.merge(Agenda {
+                        entries: vec![entry],
+                    })?;
+                    next.save()?;
+                    *study = next;
+                    self.capture_text.clear();
+                    self.capture_active = false;
+                    self.note = format!("Added \"{title}\"");
+                }
+            }
+            SelectCourse(i) => {
+                if i < COURSES.len() {
+                    self.s2_selected = i;
+                }
+            }
+            AttendDelta(i, att, tot) => {
+                let mut next = study.clone();
+                adjust_attendance(&mut next.agenda, i, att, tot)?;
+                next.save()?;
+                *study = next;
+                self.note = if att > 0 {
+                    format!("+1 attended logged for {}", COURSES[i].0)
+                } else {
+                    format!("+1 missed logged for {}", COURSES[i].0)
+                };
+            }
+            OpenPdf(pi) => {
+                if let Some(pdf) = self.pdfs.get(pi) {
+                    let windows = std::env::var_os("SystemRoot").ok_or("Cannot locate Explorer.")?;
+                    std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+                        .arg(&pdf.path)
+                        .spawn()
+                        .map_err(|_| "Cannot open PDF.")?;
+                }
+                self.nav_open = false;
+            }
+            OpenPdfRoot => {
+                let dir = root_directory().ok_or("Cannot open Documents\\Phoenix.")?;
+                let windows = std::env::var_os("SystemRoot").ok_or("Cannot locate Explorer.")?;
+                std::process::Command::new(PathBuf::from(windows).join("explorer.exe"))
+                    .arg(dir)
+                    .spawn()
+                    .map_err(|_| "Cannot open Explorer.")?;
+                self.refresh_pdfs();
+                self.nav_open = false;
+            }
+            Date(day) | DateJump(day) => {
+                self.select(day);
+                self.nav_open = false;
+            }
             Week(i) => self.select(self.day + chrono::Duration::days(i as i64 * 7)),
             Month(i) => {
                 let day = self.day.with_day(1).unwrap();
@@ -448,16 +991,16 @@ impl Calendar {
             }
             Scroll(i) => {
                 self.offset = self.offset.saturating_add_signed(i as isize);
-                self.expanded = Option::None;
+                self.expanded = None;
             }
             Expand(i) => {
                 self.expanded = if self.expanded == Some(i) {
-                    Option::None
+                    None
                 } else {
                     Some(i)
                 }
             }
-            Done(i) => {
+            Done(i) | ToggleTodayDone(i) => {
                 let mut next = study.clone();
                 let row = next
                     .agenda
@@ -475,13 +1018,15 @@ impl Calendar {
                 }
             }
             Add => {
-                self.editor = Some(Editor::new(Option::None));
+                self.editor = Some(Editor::new(None));
                 self.settings = false;
             }
             Cancel => {
-                self.editor = Option::None;
+                self.editor = None;
                 self.settings = false;
                 self.reveal = false;
+                self.capture_active = false;
+                self.nav_open = false;
             }
             Field(i) => {
                 if let Some(ed) = &mut self.editor {
@@ -504,14 +1049,16 @@ impl Calendar {
                     .arg(dir)
                     .spawn()
                     .map_err(|_| "Cannot open Explorer.")?;
+                self.refresh_pdfs();
             }
             CoursePage(i) => {
-                let mut ed = Editor::new(Option::None);
+                let mut ed = Editor::new(None);
                 ed.course = Some(i);
                 ed.original = record(&study.agenda.entries, i).cloned();
                 ed.values = fields(ed.original.as_ref());
                 self.editor = Some(ed);
                 self.settings = false;
+                self.s2_selected = i;
             }
             Subject(i) => {
                 if let Some(ed) = &mut self.editor {
@@ -526,14 +1073,14 @@ impl Calendar {
                     ed.apply(self.day, &mut next)?;
                     next.save()?;
                     *study = next;
-                    self.editor = Option::None;
+                    self.editor = None;
                     self.offset = 0;
-                    self.expanded = Option::None;
+                    self.expanded = None;
                 }
             }
             Settings => {
                 self.settings = !self.settings;
-                self.editor = Option::None;
+                self.editor = None;
                 self.reveal = false;
             }
             Enable => {
@@ -554,49 +1101,81 @@ impl Calendar {
         }
         Ok(())
     }
+
     pub fn feedback(&mut self, msg: &str) {
         self.note = msg.into();
     }
+
     pub unsafe fn external(hwnd: HWND, action: Action, study: &mut Study) -> DataResult<String> {
-        match action{
- Action::Export=>{
- if let Some(path)=choose(hwnd,true){
- if !path.extension().is_some_and(|s|s.eq_ignore_ascii_case("phx")){return Err("Choose a .phx file.");}
- fs::write(path,study.agenda.seal(&study.code)?).map_err(|_|"Export failed.")?;
- return Ok("Encrypted backup saved.".into());
- }}
- Action::Import=>{
- if let Some(path)=choose(hwnd,false){
- let mut bytes=Vec::new();
- fs::File::open(path).and_then(|f|f.take(LIMIT as u64+1).read_to_end(&mut bytes)).map_err(|_|"Cannot open file.")?;
- let n=study.agenda.merge(Agenda::open(&bytes,&study.code)?)?;
- study.save()?;
- return Ok(format!("Changes merged: {n}"));
- }}
- Action::Rotate=>{
- if MessageBoxW(Some(hwnd),w!("Revoke the paired phone and change the private code? Earlier backups require the old code."),w!("Phoenix"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)==IDYES{
- study.code=token();study.phone.clear();study.online=false;study.save()?;link::enable(false);
- return Ok("Pairing reset. Sync is off.".into());
- }}
- _=>{}
- }
+        match action {
+            Action::Export => {
+                if let Some(path) = choose(hwnd, true) {
+                    if !path
+                        .extension()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("phx"))
+                    {
+                        return Err("Choose a .phx file.");
+                    }
+                    fs::write(path, study.agenda.seal(&study.code)?)
+                        .map_err(|_| "Export failed.")?;
+                    return Ok("Encrypted backup saved.".into());
+                }
+            }
+            Action::Import => {
+                if let Some(path) = choose(hwnd, false) {
+                    let mut bytes = Vec::new();
+                    fs::File::open(path)
+                        .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
+                        .map_err(|_| "Cannot open file.")?;
+                    let n = study.agenda.merge(Agenda::open(&bytes, &study.code)?)?;
+                    study.save()?;
+                    return Ok(format!("Changes merged: {n}"));
+                }
+            }
+            Action::Rotate => {
+                if MessageBoxW(
+                    Some(hwnd),
+                    w!("Revoke the paired phone and change the private code? Earlier backups require the old code."),
+                    w!("Phoenix"),
+                    MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING,
+                ) == IDYES
+                {
+                    study.code = token();
+                    study.phone.clear();
+                    study.online = false;
+                    study.save()?;
+                    link::enable(false);
+                    return Ok("Pairing reset. Sync is off.".into());
+                }
+            }
+            _ => {}
+        }
         Ok(String::new())
     }
-}
-impl Calendar {
-    pub fn layout(&mut self, w: f32, h: f32, study: &Study) {
+
+    pub fn render_tab(&mut self, active: usize, w: f32, h: f32, study: &Study) {
+        let mut s = Scene::new();
+        let now = Local::now();
+        let bounds = views::build_shell(self, &mut s, active, w, h, study, now);
+        match active {
+            0 => views::build_command(self, &mut s, bounds, study, now),
+            1 => self.layout_timeline(&mut s, bounds, study),
+            2 => views::build_academics(self, &mut s, bounds, study),
+            3 => views::build_briefing(self, &mut s, bounds, study, now),
+            _ => views::build_settings(self, &mut s, bounds, study),
+        }
+        self.scene = s;
+    }
+
+    fn layout_timeline(&mut self, s: &mut Scene, bounds: (f32, f32, f32, f32), study: &Study) {
         use Action::*;
-        let mut s = Scene {
-            tiles: vec![],
-            lane: 0,
-        };
-        let left = w * 0.065;
-        let split = w * 0.57;
-        let right = w - left;
-        let side = split + 32.;
-        let sw = right - side;
-        let end = split - 27.;
-        let width = end - left;
+        let (mx, my, mw, mh) = bounds;
+        let gap = 10.;
+        let split_w = (mw * 0.56).clamp(240., 500.);
+        let end = mx + split_w;
+        let side = end + gap;
+        let sw = (mw - split_w - gap).max(190.);
+
         let today = Local::now().date_naive();
         let now = Local::now().format("%H:%M").to_string();
         let items = &study.agenda.entries;
@@ -619,188 +1198,268 @@ impl Calendar {
         self.offset = self.offset.min(rows.len().saturating_sub(1));
         if let Some(index) = self.expanded {
             if let Some(position) = rows.iter().position(|row| row.0 == index) {
-                let preceding = ((h - 467.).max(0.) / 70.) as usize;
+                let preceding = ((mh - 200.).max(0.) / 50.) as usize;
                 self.offset = self
                     .offset
                     .max(position.saturating_sub(preceding))
                     .min(position);
             }
         }
-        s.rect(0., 69., w, h - 171., 0., 0x040306, 0.80, None);
-        s.rect(split, 84., 1., h - 207., 0., 0xffffff, 0.13, None);
-        s.label(
-            left,
-            104.,
-            width - 97.,
-            32.,
-            WHITE,
+
+        // Left pane: Day Timeline card (~0.75x scaled)
+        s.card(
+            mx,
+            my,
+            split_w,
+            mh,
+            13.,
+            theme::GLASS,
+            0.90,
+            theme::BORDER,
+            0.10,
+            Idle,
+        );
+        s.label_bold(
+            mx + 14.,
+            my + 11.,
+            split_w - 94.,
+            16.5,
+            theme::TEXT_PRIMARY,
             self.day.format("%B %-d").to_string(),
         );
-        s.button(end - 88., 85., 38., 36., "‹", Week(-1), false);
-        s.button(end - 42., 85., 38., 36., "›", Week(1), false);
+        s.button(end - 70., my + 10., 26., 22., "‹", Week(-1), false);
+        s.button(end - 40., my + 10., 26., 22., "›", Week(1), false);
+
         s.lane = 1;
         let monday = self.day - Days::new(self.day.weekday().num_days_from_monday() as u64);
-        let cell = width / 7.;
+        let strip_x = mx + 10.;
+        let strip_w = split_w - 20.;
+        let cell = strip_w / 7.;
         for i in 0..7 {
             let day = monday + Days::new(i);
-            let x = left + i as f32 * cell;
+            let x = strip_x + i as f32 * cell;
             let selected = day == self.day;
-            s.rect(
+            s.card(
                 x + 2.,
-                134.,
+                my + 40.,
                 cell - 4.,
-                59.,
-                19.,
-                if selected { 0x6f17e2 } else { 0xffffff },
-                if selected { 1. } else { 0.025 },
+                39.,
+                9.,
+                if selected {
+                    theme::SKY_BRIGHT
+                } else {
+                    theme::SURFACE
+                },
+                if selected { 0.94 } else { 0.72 },
+                if day == today && !selected {
+                    theme::AMBER
+                } else if selected {
+                    theme::SKY
+                } else {
+                    theme::BORDER
+                },
+                if day == today || selected { 0.65 } else { 0.08 },
                 Date(day),
             );
-            s.label(
+            s.mono_center(
                 x,
-                149.,
+                my + 44.,
                 cell,
-                10.,
-                if selected { WHITE } else { DIM },
+                11.,
+                7.5,
+                if selected {
+                    theme::BG
+                } else {
+                    theme::TEXT_DIM
+                },
                 day.format("%a").to_string().to_uppercase(),
             );
-            s.tiles.last_mut().unwrap().center = true;
-            s.label(
+            s.bold_center(
                 x,
-                174.,
+                my + 57.,
                 cell,
-                18.,
-                if day == today && !selected {
-                    VIOLET
+                16.,
+                11.,
+                if selected {
+                    theme::BG
+                } else if day == today {
+                    theme::AMBER_CREAM
                 } else {
-                    WHITE
+                    theme::TEXT_PRIMARY
                 },
                 day.day().to_string(),
             );
-            s.tiles.last_mut().unwrap().center = true;
         }
+
         s.lane = 0;
-        s.label(
-            left,
-            216.,
-            width - 180.,
-            12.,
-            DIM,
+        let bar_y = my + 88.;
+        s.mono_label(
+            mx + 14.,
+            bar_y + 3.,
+            split_w - 146.,
+            8.,
+            theme::TEXT_DIM,
             format!("{} REMAINING", rows.iter().filter(|(_, e)| !e.done).count()),
         );
-        s.button(end - 161., 201., 72., 30., "Today", Date(today), false);
-        s.button(end - 81., 201., 35., 30., "↑", Scroll(-1), false);
-        s.button(end - 40., 201., 35., 30., "↓", Scroll(1), false);
-        let mut y = 241.;
+        s.button(end - 130., bar_y, 52., 20., "Today", Date(today), false);
+        s.button(end - 72., bar_y, 26., 20., "↑", Scroll(-1), false);
+        s.button(end - 40., bar_y, 26., 20., "↓", Scroll(1), false);
+
+        let mut y = bar_y + 28.;
+        let bottom_limit = my + mh - 10.;
         let mut marked = self.day != today;
+
         for (i, e) in rows.iter().skip(self.offset).copied() {
             if !marked && e.time >= now {
-                s.label(left, y + 7., 92., 11., VIOLET, format!("{now} · NOW"));
+                s.mono_label(mx + 14., y, 70., 8., theme::AMBER_CREAM, format!("{now} · NOW"));
                 s.rect(
-                    left + 86.,
-                    y + 7.,
-                    width - 86.,
+                    mx + 84.,
+                    y + 5.,
+                    split_w - 98.,
                     1.,
                     0.,
-                    0x9955ec,
-                    0.85,
-                    None,
+                    theme::AMBER,
+                    0.55,
+                    Idle,
                 );
-                y += 22.;
+                y += 16.;
                 marked = true;
             }
-            if y + 58. > h - 105. {
+            let expanded = self.expanded == Some(i);
+            let row_h = if expanded { 70. } else { 40. };
+            if y + row_h > bottom_limit {
                 break;
             }
-            let expanded = self.expanded == Some(i);
             let tint = match e.kind.as_str() {
-                "deadline" | "assignment" | "exam" | "lab" | "submission" => 0xffab97,
-                "class" => 0xb998ff,
-                _ => 0x74dfc5,
+                "deadline" | "assignment" | "exam" | "lab" | "submission" => theme::AMBER,
+                "class" => theme::SKY_BRIGHT,
+                _ => theme::SKY,
             };
-            let x = left + 59.;
-            let row_h = if expanded { 99. } else { 58. };
-            s.label(left, y + 29., 57., 13., DIM, &e.time);
+            let card_x = mx + 56.;
+            let card_w = (end - 10. - card_x).max(140.);
+            s.mono_label(mx + 14., y + 13., 38., 8.8, theme::TEXT_DIM, &e.time);
             s.lane = 1;
-            s.rect(
-                x,
+            s.card(
+                card_x,
                 y,
-                end - x,
+                card_w,
                 row_h,
-                17.,
-                tint,
-                if e.done { 0.06 } else { 0.15 },
+                9.,
+                theme::SURFACE,
+                if e.done { 0.48 } else { 0.86 },
+                if !e.done { tint } else { theme::BORDER },
+                if e.done { 0.06 } else { 0.22 },
                 Expand(i),
             );
-            s.rect(x, y + 15., 3., 28., 1.5, tint, 0.95, None);
+            s.rect(
+                card_x,
+                y + 9.,
+                2.5,
+                22.,
+                1.2,
+                tint,
+                if e.done { 0.35 } else { 0.95 },
+                Idle,
+            );
             let prefix = if e.kind.is_empty() {
-                "TASK".into()
+                "TASK".to_string()
+            } else if e.kind == "class" {
+                format!("CLASS · {} · {}m", e.subject, e.minutes)
+            } else if e.subject.is_empty() {
+                e.kind.to_uppercase()
             } else {
-                if e.kind == "class" {
-                    format!("CLASS   /   {}   ·   {} min", e.subject, e.minutes)
-                } else {
-                    format!("{}   /   {}", e.kind.to_uppercase(), e.subject)
-                }
+                format!("{} · {}", e.kind.to_uppercase(), e.subject)
             };
-            s.label(x + 15., y + 16., end - x - 72., 11., tint, prefix);
-            s.label(
-                x + 15.,
-                y + 37.,
-                end - x - 72.,
-                16.,
-                if e.done { DIM } else { WHITE },
+            s.mono_label(card_x + 10., y + 6., card_w - 44., 7.8, tint, prefix);
+            s.label_bold(
+                card_x + 10.,
+                y + 18.,
+                card_w - 44.,
+                10.2,
+                if e.done {
+                    theme::TEXT_DIM
+                } else {
+                    theme::TEXT_PRIMARY
+                },
                 &e.title,
             );
             s.lane = 3;
             s.button(
-                end - 42.,
-                y + 13.,
-                32.,
-                32.,
+                end - 40.,
+                y + 8.,
+                23.,
+                23.,
                 if e.done { "✓" } else { "○" },
                 Done(i),
                 e.done,
             );
             if expanded {
                 s.lane = 2;
-                s.button(x + 13., y + 56., 115., 31., "Edit session", Edit(i), false);
-                s.label(
-                    x + 145.,
-                    y + 71.,
-                    (end - x - 154.).max(1.),
-                    12.,
-                    DIM,
-                    e.date.clone(),
+                s.button(card_x + 10., y + 39., 82., 22., "Edit block", Edit(i), false);
+                s.mono_label(
+                    card_x + 100.,
+                    y + 44.,
+                    (card_w - 110.).max(1.),
+                    8.,
+                    theme::TEXT_DIM,
+                    &e.date,
                 );
             }
             s.lane = 0;
-            y += row_h + 9.;
+            y += row_h + 6.;
         }
-        if !marked && y + 19. < h - 105. {
-            s.label(left, y + 7., 92., 11., VIOLET, format!("{now} · NOW"));
+
+        if !marked && y + 16. < bottom_limit {
+            s.mono_label(mx + 14., y, 70., 8., theme::AMBER_CREAM, format!("{now} · NOW"));
             s.rect(
-                left + 86.,
-                y + 7.,
-                width - 86.,
+                mx + 84.,
+                y + 5.,
+                split_w - 98.,
                 1.,
                 0.,
-                0x9955ec,
-                0.85,
-                None,
+                theme::AMBER,
+                0.55,
+                Idle,
             );
-            y += 29.;
+            y += 18.;
         }
         if rows.is_empty() {
-            s.label(left, y + 26., width, 20., DIM, "Nothing scheduled");
-            s.button(left, y + 50., 158., 38., "Add a session  +", Add, false);
+            s.label(
+                mx + 14.,
+                y + 14.,
+                split_w - 28.,
+                11.,
+                theme::TEXT_DIM,
+                "Nothing scheduled for this day",
+            );
+            s.button(mx + 14., y + 36., 112., 26., "+ Add session", Add, true);
         }
+
+        // Right pane: Month Calendar + Upcoming OR Active Editor
+        s.card(
+            side,
+            my,
+            sw,
+            mh,
+            13.,
+            theme::GLASS,
+            0.90,
+            theme::BORDER,
+            0.10,
+            Idle,
+        );
+        let pad_side = side + 12.;
+        let inner_sw = sw - 24.;
+        let inner_right = pad_side + inner_sw;
+
         if let Some(ed) = &self.editor {
             s.lane = 2;
-            s.label(
-                side,
-                96.,
-                sw - 42.,
-                21.,
-                WHITE,
+            s.label_bold(
+                pad_side,
+                my + 12.,
+                inner_sw - 32.,
+                13.,
+                theme::TEXT_PRIMARY,
                 if ed.course.is_some() {
                     "AISAT · CSE 2026 / S2"
                 } else if ed.original.is_some() {
@@ -809,52 +1468,41 @@ impl Calendar {
                     "New session"
                 },
             );
-            s.button(right - 32., 80., 32., 32., "×", Cancel, false);
-            if ed.course.is_none() {
-                s.button(
-                    side,
-                    125.,
-                    sw * 0.14,
-                    34.,
-                    "<",
-                    Kind((ed.kind + TYPE.len() - 1) % TYPE.len()),
-                    false,
-                );
-                s.button(
-                    side + sw * 0.15,
-                    125.,
-                    sw * 0.70,
-                    34.,
-                    if ed.kind == 0 { "Task" } else { TYPE[ed.kind] },
-                    Kind((ed.kind + 1) % TYPE.len()),
-                    true,
-                );
-                s.button(
-                    side + sw * 0.86,
-                    125.,
-                    sw * 0.14,
-                    34.,
-                    ">",
-                    Kind((ed.kind + 1) % TYPE.len()),
-                    false,
-                );
-            }
-            let field = |s: &mut Scene, i: usize, x: f32, y: f32, ww: f32, name: &str| {
+            s.button(inner_right - 24., my + 9., 24., 22., "×", Cancel, false);
+
+            let field = |s: &mut Scene, i: usize, x: f32, fy: f32, ww: f32, name: &str| {
                 let focused = ed.focus == i;
-                s.label(x, y, ww, 11., if focused { VIOLET } else { DIM }, name);
-                s.rect(
+                s.mono_label(
                     x,
-                    y + 13.,
+                    fy,
                     ww,
-                    37.,
-                    12.,
-                    if focused { 0x9b57fa } else { 0xffffff },
-                    if focused { 0.27 } else { 0.07 },
+                    7.8,
+                    if focused {
+                        theme::SKY
+                    } else {
+                        theme::TEXT_DIM
+                    },
+                    name,
+                );
+                s.card(
+                    x,
+                    fy + 11.,
+                    ww,
+                    26.,
+                    7.5,
+                    theme::SURFACE,
+                    0.94,
+                    if focused {
+                        theme::SKY_BRIGHT
+                    } else {
+                        theme::BORDER
+                    },
+                    if focused { 0.65 } else { 0.14 },
                     Field(i),
                 );
                 let v = &ed.values[i];
                 let shown = if focused && !ed.replace {
-                    let count = ((ww - 32.) / 9.) as usize;
+                    let count = ((ww - 18.) / 6.) as usize;
                     format!(
                         "{}│",
                         v.chars()
@@ -864,353 +1512,304 @@ impl Calendar {
                 } else {
                     v.clone()
                 };
-                s.label(x + 10., y + 31., ww - 17., 15., WHITE, shown);
+                s.label(x + 8., fy + 16., ww - 14., 9.8, theme::TEXT_PRIMARY, shown);
             };
+
             if let Some(i) = ed.course {
                 let Course(code, name, weight, cia) = COURSES[i];
-                s.button(side, 118., 34., 30., "<", CoursePage((i + 7) % 8), false);
+                s.button(pad_side, my + 39., 26., 21., "<", CoursePage((i + 7) % 8), false);
+                s.mono_center(
+                    pad_side + 28.,
+                    my + 39.,
+                    inner_sw - 56.,
+                    21.,
+                    8.5,
+                    theme::SKY,
+                    format!("{code} · {} cr", weight.max(1)),
+                );
                 s.button(
-                    right - 34.,
-                    118.,
-                    34.,
-                    30.,
+                    inner_right - 26.,
+                    my + 39.,
+                    26.,
+                    21.,
                     ">",
                     CoursePage((i + 1) % 8),
                     false,
                 );
-                s.label(
-                    side + 43.,
-                    133.,
-                    sw - 84.,
-                    13.,
-                    VIOLET,
-                    format!("{code}  ·  {} cr", weight.max(1)),
+                s.wrapped(
+                    pad_side,
+                    my + 66.,
+                    inner_sw,
+                    28.,
+                    9.5,
+                    theme::TEXT_PRIMARY,
+                    name,
                 );
-                let (a, b) = name.split_at(name.len().min(34));
-                s.label(side, 161., sw, 13., WHITE, a);
-                s.label(side, 177., sw, 13., WHITE, b);
-                field(&mut s, 0, side, 192., sw, "FACULTY");
-                for (j, label) in ["ATTENDED", "HELD", "DUTY INCL."].iter().enumerate() {
+                field(s, 0, pad_side, my + 98., inner_sw, "FACULTY");
+                for (j, label) in ["ATTENDED", "HELD", "DUTY"].iter().enumerate() {
                     field(
-                        &mut s,
+                        s,
                         j + 1,
-                        side + j as f32 * sw / 3.,
-                        250.,
-                        sw / 3. - 4.,
+                        pad_side + j as f32 * inner_sw / 3.,
+                        my + 142.,
+                        inner_sw / 3. - 3.,
                         label,
                     );
                 }
-                field(&mut s, 4, side, 309., sw * 0.48, &format!("CIA / {cia}"));
+                field(s, 4, pad_side, my + 186., inner_sw * 0.48, &format!("CIA / {cia}"));
                 if weight > 0 {
                     field(
-                        &mut s,
+                        s,
                         5,
-                        side + sw * 0.5,
-                        309.,
-                        sw * 0.5,
-                        &format!("EST. ESE / {}", 100 - cia),
+                        pad_side + inner_sw * 0.50,
+                        my + 186.,
+                        inner_sw * 0.50,
+                        &format!("ESE / {}", 100 - cia),
                     );
                 }
-                let (status, gp) =
-                    estimate(i, &ed.values).unwrap_or_else(|e| (e.into(), Option::None));
-                s.label(side, 376., sw, 13., VIOLET, status);
-                s.label(
-                    side,
-                    397.,
-                    sw,
-                    13.,
-                    WHITE,
+                let (status, gp) = estimate(i, &ed.values).unwrap_or_else(|e| (e.into(), None));
+                s.mono_label(pad_side, my + 232., inner_sw, 8.8, theme::AMBER_CREAM, status);
+                s.mono_label(
+                    pad_side,
+                    my + 248.,
+                    inner_sw,
+                    8.8,
+                    theme::SKY,
                     format!(
-                        "{}   ·   GP {}",
+                        "{} · GP {}",
                         projection(items, i, &ed.values),
                         gp.map_or("—".into(), |v| v.to_string())
                     ),
                 );
                 s.button(
-                    side,
-                    409.,
-                    sw * 0.42,
-                    39.,
+                    pad_side,
+                    my + 272.,
+                    inner_sw * 0.42,
+                    27.,
                     "PDF folder",
                     CourseFiles(i),
                     false,
                 );
                 s.button(
-                    side + sw * 0.44,
-                    409.,
-                    sw * 0.56,
-                    39.,
+                    pad_side + inner_sw * 0.45,
+                    my + 272.,
+                    inner_sw * 0.55,
+                    27.,
                     "Save course",
                     Save,
                     true,
                 );
             } else {
-                field(&mut s, 0, side, 179., sw, "SESSION TITLE");
+                s.button(
+                    pad_side,
+                    my + 39.,
+                    inner_sw * 0.14,
+                    24.,
+                    "<",
+                    Kind((ed.kind + TYPE.len() - 1) % TYPE.len()),
+                    false,
+                );
+                s.button(
+                    pad_side + inner_sw * 0.16,
+                    my + 39.,
+                    inner_sw * 0.68,
+                    24.,
+                    if ed.kind == 0 {
+                        "Task"
+                    } else {
+                        TYPE[ed.kind]
+                    },
+                    Kind((ed.kind + 1) % TYPE.len()),
+                    true,
+                );
+                s.button(
+                    pad_side + inner_sw * 0.86,
+                    my + 39.,
+                    inner_sw * 0.14,
+                    24.,
+                    ">",
+                    Kind((ed.kind + 1) % TYPE.len()),
+                    false,
+                );
+
+                field(s, 0, pad_side, my + 72., inner_sw, "SESSION TITLE");
+                let mut fy = my + 118.;
                 if ed.kind != 0 && TYPE[ed.kind] != "holiday" {
-                    field(&mut s, 1, side, 248., sw, "S2 SUBJECT");
+                    field(s, 1, pad_side, fy, inner_sw, "S2 SUBJECT");
+                    let chip_y = fy + 42.;
                     for (i, c) in COURSES.iter().enumerate() {
                         s.button(
-                            side + (i % 4) as f32 * sw / 4.,
-                            303. + (i / 4) as f32 * 24.,
-                            sw / 4. - 3.,
-                            22.,
+                            pad_side + (i % 4) as f32 * inner_sw / 4.,
+                            chip_y + (i / 4) as f32 * 19.,
+                            inner_sw / 4. - 2.5,
+                            16.,
                             &c.0[4..],
                             Subject(i),
                             ed.values[1] == c.0,
                         );
                     }
+                    fy += 86.;
                 }
                 if ed.kind == 1 {
-                    field(&mut s, 2, side, 353., sw * 0.36, "TIME");
-                    field(&mut s, 4, side + sw * 0.38, 353., sw * 0.30, "MINUTES");
+                    field(s, 2, pad_side, fy, inner_sw * 0.36, "TIME");
+                    field(s, 4, pad_side + inner_sw * 0.38, fy, inner_sw * 0.30, "MINUTES");
                     if ed.original.is_none() {
-                        field(&mut s, 3, side + sw * 0.70, 353., sw * 0.30, "WEEKS");
+                        field(s, 3, pad_side + inner_sw * 0.70, fy, inner_sw * 0.30, "WEEKS");
                     }
                 } else {
-                    field(&mut s, 2, side, 353., sw * 0.47, "TIME  /  24H");
+                    field(s, 2, pad_side, fy, inner_sw * 0.50, "TIME / 24H");
                 }
                 s.button(
-                    side,
-                    409.,
-                    sw,
-                    39.,
-                    &format!("Save  ·  {}", self.day.format("%e %b")),
+                    pad_side,
+                    fy + 46.,
+                    inner_sw,
+                    27.,
+                    &format!("Save · {}", self.day.format("%e %b")),
                     Save,
                     true,
                 );
             }
-        } else if self.settings {
-            s.lane = 2;
-            s.label(side, 94., sw - 38., 21., WHITE, "Devices");
-            s.button(right - 32., 78., 32., 32., "×", Cancel, false);
-            s.button(
-                side,
-                126.,
-                sw,
-                37.,
-                if study.online {
-                    "Turn off Tailscale sync"
-                } else {
-                    "Enable Tailscale sync"
-                },
-                Enable,
-                study.online,
-            );
-            s.label(side, 184., sw, 13., VIOLET, link::status());
-            s.label(
-                side,
-                210.,
-                sw,
-                13.,
-                DIM,
-                if study.phone.is_empty() {
-                    "Pair once on Android → Devices".into()
-                } else {
-                    format!("Phone   {}", study.phone)
-                },
-            );
-            s.button(
-                side,
-                228.,
-                sw,
-                32.,
-                if self.reveal {
-                    "Hide private code"
-                } else {
-                    "Show private code"
-                },
-                Reveal,
-                false,
-            );
-            if self.reveal {
-                s.label(side, 278., sw, 14., WHITE, &study.code[..16]);
-                s.label(side, 297., sw, 14., WHITE, &study.code[16..]);
-            }
-            s.button(side, 315., sw, 32., "Revoke & change code", Rotate, false);
-            s.button(
-                side,
-                358.,
-                sw,
-                32.,
-                if study.motion {
-                    "Waves  ·  On"
-                } else {
-                    "Waves  ·  Off"
-                },
-                Motion,
-                false,
-            );
-            s.button(side, 403., sw / 2. - 4., 34., "Backup", Export, false);
-            s.button(
-                side + sw / 2. + 4.,
-                403.,
-                sw / 2. - 4.,
-                34.,
-                "Restore",
-                Import,
-                false,
-            );
         } else {
             let first = self.day.with_day(1).unwrap();
             let offset = first.weekday().num_days_from_monday();
-            s.button(side, 85., 35., 34., "‹", Month(-1), false);
-            s.label(
-                side + 37.,
-                102.,
-                sw - 74.,
-                17.,
-                WHITE,
+            s.button(pad_side, my + 10., 24., 22., "‹", Month(-1), false);
+            s.bold_center(
+                pad_side + 28.,
+                my + 10.,
+                inner_sw - 56.,
+                22.,
+                11.,
+                theme::TEXT_PRIMARY,
                 first.format("%B %Y").to_string(),
             );
-            s.tiles.last_mut().unwrap().center = true;
-            s.button(right - 35., 85., 35., 34., "›", Month(1), false);
-            let unit = sw / 7.;
+            s.button(inner_right - 24., my + 10., 24., 22., "›", Month(1), false);
+
+            let unit = inner_sw / 7.;
             for (i, name) in "MTWTFSS".chars().enumerate() {
-                s.label(
-                    side + i as f32 * unit,
-                    143.,
+                s.mono_center(
+                    pad_side + i as f32 * unit,
+                    my + 38.,
                     unit,
-                    11.,
-                    DIM,
+                    14.,
+                    7.8,
+                    theme::TEXT_DIM,
                     name.to_string(),
                 );
-                s.tiles.last_mut().unwrap().center = true;
             }
             for i in 0..31u32 {
                 let d = first + Days::new(i as u64);
                 if d.month() != first.month() {
                     break;
                 }
-                let xx = side + ((i + offset) % 7) as f32 * unit;
-                let yy = 155. + ((i + offset) / 7) as f32 * 31.;
-                s.rect(
-                    xx + 1.,
+                let xx = pad_side + ((i + offset) % 7) as f32 * unit;
+                let yy = my + 54. + ((i + offset) / 7) as f32 * 22.;
+                let selected = d == self.day;
+                s.card(
+                    xx + 2.,
                     yy,
-                    unit - 2.,
-                    30.,
-                    14.,
-                    0x6f17e2,
-                    if d == self.day { 1. } else { 0. },
+                    unit - 4.,
+                    20.,
+                    10.,
+                    if selected {
+                        theme::SKY_BRIGHT
+                    } else {
+                        theme::BORDER
+                    },
+                    if selected { 0.94 } else { 0. },
+                    if d == today && !selected {
+                        theme::AMBER
+                    } else {
+                        theme::SKY
+                    },
+                    if d == today && !selected { 0.7 } else { 0. },
                     Date(d),
                 );
-                s.label(
+                s.mono_center(
                     xx,
-                    yy + 15.,
+                    yy,
                     unit,
-                    14.,
-                    if d == today { VIOLET } else { WHITE },
+                    20.,
+                    9.,
+                    if selected {
+                        theme::BG
+                    } else if d == today {
+                        theme::AMBER_CREAM
+                    } else {
+                        theme::TEXT_PRIMARY
+                    },
                     d.day().to_string(),
                 );
-                s.tiles.last_mut().unwrap().center = true;
             }
-            s.label(side, 359., sw - 90., 17., WHITE, "Coming up");
-            s.button(right - 88., 345., 88., 28., "S2", CoursePage(0), true);
-            let mut pos = 386.;
+
+            let cup_y = my + 196.;
+            s.mono_label(
+                pad_side,
+                cup_y + 3.,
+                inner_sw - 72.,
+                8.,
+                theme::TEXT_DIM,
+                "COMING UP",
+            );
+            s.button(inner_right - 66., cup_y, 66., 20., "+ Add", Add, true);
+
+            let mut pos = cup_y + 28.;
             for e in items
                 .iter()
                 .filter(|e| visible(e) && !e.done && e.date > self.day.to_string())
-                .take(3)
+                .take(5)
             {
-                if pos + 34. > h - 104. {
+                if pos + 32. > my + mh - 20. {
                     break;
                 }
                 if let Ok(d) = NaiveDate::parse_from_str(&e.date, "%Y-%m-%d") {
-                    s.rect(side, pos - 9., sw, 41., 0., 0, 0., Date(d));
-                    s.label(
-                        side,
+                    s.card(
+                        pad_side,
                         pos,
-                        sw,
-                        11.,
-                        VIOLET,
+                        inner_sw,
+                        29.,
+                        7.5,
+                        theme::SURFACE,
+                        0.76,
+                        theme::BORDER,
+                        0.08,
+                        Date(d),
+                    );
+                    s.mono_label(
+                        pad_side + 8.,
+                        pos + 4.,
+                        inner_sw - 16.,
+                        7.6,
+                        theme::SKY,
                         format!(
-                            "{}  ·  {}  ·  {:+}d  {}",
+                            "{} · {} · {:+}d {}",
                             d.format("%a %e %b"),
                             e.time,
                             (d - today).num_days(),
                             e.kind
                         ),
                     );
-                    s.label(side, pos + 19., sw, 14., WHITE, &e.title);
-                    pos += 46.;
+                    s.label(
+                        pad_side + 8.,
+                        pos + 14.,
+                        inner_sw - 16.,
+                        9.2,
+                        theme::TEXT_PRIMARY,
+                        &e.title,
+                    );
+                    pos += 33.;
                 }
             }
         }
-        s.lane = 0;
-        if !self.note.is_empty() {
-            s.label(side, 463., sw, 12., 0xffbcaa, &self.note);
-        }
-        if self.editor.is_none() {
-            s.button(right - 54., h - 89., 54., 54., "+", Add, true);
-        }
-        self.scene = s;
-    }
-}
-impl Calendar {
-    pub fn synced(&mut self) {
-        self.expanded = None;
-    }
-    pub fn hide_code(&mut self) {
-        self.reveal = false;
-    }
-}
 
-impl Calendar {
-    pub fn home(&mut self,w:f32,h:f32,study:&Study) {
-        use Action::*;
-        let mut s=Scene{tiles:vec![],lane:2};
-        let x=w*0.09;
-        let y=((h-325.)*0.39).max(94.);
-        let now=Local::now().naive_local();
-        let today=now.date().to_string();
-        let rows=&study.agenda.entries;
-        let budget=match study.focus_minutes {0=>15,n=>n};
-        let holidays:std::collections::HashSet<_>=rows.iter()
-            .filter(|e|e.kind=="holiday" && !e.done).map(|e|&e.date).collect();
-        let mut gap=i64::from(budget);
-        let mut choices=Vec::new();
-        for (i,e) in rows.iter().enumerate() {
-            if matches!(e.kind.as_str(),"class"|"exam") {
-                if e.kind=="class" && holidays.contains(&e.date){continue}
-                let Ok(start)=chrono::NaiveDateTime::parse_from_str(
-                    &format!("{} {}",e.date,e.time),"%Y-%m-%d %H:%M") else {continue};
-                if now<start+chrono::Duration::minutes(e.minutes.into()) {
-                    gap=gap.min((start-now).num_minutes().max(0));
-                }
-                if start<=now {continue}
-            }
-            let due=matches!(e.kind.as_str(),"deadline"|"assignment"|"lab"|"submission"|"exam");
-            if e.done || !(due || e.kind.is_empty() && e.date<=today){continue}
-            let priority=if due && e.date<=today {0} else if e.date==today {1} else if due {2} else {3};
-            choices.push((priority,i,due));
+        if !self.note.is_empty() {
+            s.mono_label(
+                pad_side,
+                my + mh - 20.,
+                inner_sw,
+                8.5,
+                theme::AMBER_CREAM,
+                &self.note,
+            );
         }
-        choices.sort_by_key(|&(p,i,_)|{
-            let e=&rows[i];
-            (p,i64::from(e.minutes)>gap,&e.date,&e.time,&e.id)
-        });
-        s.label(x,y,w*0.8,34.,0xffffff,"What should I do now?");
-        s.label(x,y+49.,500.,16.,0xdac8ff,now.format("%A, %d %B   /   %H:%M").to_string());
-        for (i,n) in [5,15,30,60].into_iter().enumerate(){
-            s.button(x+i as f32*95.,y+79.,85.,34.,&format!("{n} min"),Budget(n),budget==n);
-        }
-        if self.paused {
-            s.label(x,y+160.,580.,21.,0xffffff,"Your time is yours. Pick a window when you’re ready.");
-            s.button(x,y+205.,165.,40.,"Show suggestion",Pause,true);
-        } else if gap<5 {
-            s.label(x,y+160.,530.,23.,0xffffff,"Class or exam time. Leave this for later.");
-        } else if let Some(&(_,i,due))=choices.get(self.choice%choices.len().max(1)){
-            let e=&rows[i];
-            s.label(x,y+157.,w*0.8,24.,0xffffff,&e.title);
-            s.label(x,y+201.,w*0.8,16.,0xddc6ff,format!("{}  {} {} {}   ·   {} {} min",
-                e.subject,if due {"Due"} else {""},e.date,e.time,
-                if i64::from(e.minutes)>gap {"Start with"}else{""},gap.min(e.minutes.into())));
-            s.button(x,y+238.,120.,39.,"Open task",Edit(i),true);
-            if choices.len()>1 {s.button(x+130.,y+238.,147.,39.,"Something else",Another,false);}
-            s.button(x+287.,y+238.,128.,39.,"Take a break",Pause,false);
-        } else {
-            s.label(x,y+160.,560.,22.,0xffffff,if rows.is_empty(){"Sync your agenda or add your first session."}else{"Nothing needs your time right now."});
-            s.button(x,y+210.,130.,39.,"Add session",Add,true);
-        }
-        if !self.note.is_empty(){s.label(x,y+302.,520.,14.,0xffcca0,&self.note);}
-        self.scene=s;
     }
 }
