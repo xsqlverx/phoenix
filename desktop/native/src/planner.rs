@@ -584,14 +584,14 @@ impl Editor {
         }
         let [name, subject, time, weeks, length, _] = &self.values;
         let kind = TYPE[self.kind];
-        let minutes = if kind == "class" {
+        let minutes = if kind == "holiday" {
+            self.original.as_ref().map_or(45, |o| o.minutes)
+        } else {
             length
                 .parse::<u16>()
                 .ok()
                 .filter(|n| (1..=720).contains(n))
                 .ok_or("Choose a duration of 1–720 minutes.")?
-        } else {
-            45
         };
         let subject = if kind == "holiday" {
             "Campus"
@@ -1201,7 +1201,9 @@ impl Calendar {
                     fs::File::open(path)
                         .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
                         .map_err(|_| "Cannot open file.")?;
-                    let n = study.restore_backup(Agenda::open(&bytes, &study.code)?)?;
+                    let incoming = Agenda::open(&bytes, &study.code)?;
+                    study.snapshot_before_restore()?;
+                    let n = study.restore_backup(incoming)?;
                     study.save()?;
                     return Ok(format!("Changes merged: {n}"));
                 }
@@ -1254,20 +1256,11 @@ impl Calendar {
         let today = clock.date_naive();
         let now = clock.format("%H:%M").to_string();
         let items = &study.agenda.entries;
-        let holidays: std::collections::HashSet<_> = items
-            .iter()
-            .filter(|e| e.kind == "holiday" && !e.done)
-            .map(|e| &e.date)
-            .collect();
-        let visible = |e: &Entry| {
-            e.kind != "academic"
-                && !(matches!(e.kind.as_str(), "class" | "predicted") && holidays.contains(&e.date))
-        };
         let date = self.day.to_string();
         let mut rows: Vec<_> = items
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.date == date && visible(e))
+            .filter(|(_, e)| e.date == date && visible_session(e, items))
             .collect();
         rows.sort_by(|a, b| a.1.time.cmp(&b.1.time));
         self.offset = self.offset.min(rows.len().saturating_sub(1));
@@ -1737,7 +1730,7 @@ impl Calendar {
                             chip_y + (i / 4) as f32 * 19.,
                             inner_sw / 4. - 2.5,
                             16.,
-                            &c.0[4..],
+                            c.0.get(4..).unwrap_or(c.0),
                             Subject(i),
                             ed.values[1] == c.0,
                         );
@@ -1750,6 +1743,9 @@ impl Calendar {
                     if ed.original.is_none() {
                         field(s, 3, pad_side + inner_sw * 0.70, fy, inner_sw * 0.30, "WEEKS");
                     }
+                } else if TYPE[ed.kind] != "holiday" {
+                    field(s, 2, pad_side, fy, inner_sw * 0.49, "TIME / 24H");
+                    field(s, 4, pad_side + inner_sw * 0.51, fy, inner_sw * 0.49, "MINUTES");
                 } else {
                     field(s, 2, pad_side, fy, inner_sw * 0.50, "TIME / 24H");
                 }
@@ -1959,7 +1955,7 @@ mod planner_regressions {
         let mut data = Study::default();
         c.act(Add, &mut data).unwrap();
         c.render_tab(1, 1100., 700., &data);
-        for expected in [Field(2), Save, Cancel, Kind(0), TypeLabel, Kind(1), Field(0)] {
+        for expected in [Field(2), Field(4), Save, Cancel, Kind(0), TypeLabel, Kind(1), Field(0)] {
             c.tab(false);
             assert!(c.editor.as_ref().unwrap().focus == expected);
         }
@@ -1974,6 +1970,37 @@ mod planner_regressions {
         c.tab(false);
         c.tab(false);
         assert!(c.activate(true) == Subject(0));
+    }
+
+    #[test]
+    fn editing_non_class_preserves_and_updates_minutes() {
+        let mut data = Study::default();
+        let mut task = Entry::new("Discrete review", "2026-12-28", "10:00").unwrap();
+        task.minutes = 25;
+        let mut exam = Entry::new("Physics quiz", "2026-12-29", "14:00").unwrap();
+        exam.kind = "exam".into();
+        exam.subject = "A205PHT02".into();
+        exam.minutes = 90;
+        data.agenda.entries = vec![task, exam];
+
+        let mut c = Calendar::default();
+        c.day = NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        c.act(Action::Edit(0), &mut data).unwrap();
+        let ed = c.editor.as_ref().unwrap();
+        assert_eq!(ed.values[4], "25");
+        let mut next = data.clone();
+        ed.apply(c.day, &mut next).unwrap();
+        assert_eq!(next.agenda.entries[0].minutes, 25);
+
+        c.day = NaiveDate::from_ymd_opt(2026, 12, 29).unwrap();
+        c.act(Action::Edit(1), &mut data).unwrap();
+        assert_eq!(c.editor.as_ref().unwrap().values[4], "90");
+        c.act(Action::Field(4), &mut data).unwrap();
+        c.character(b'7' as u16);
+        c.character(b'5' as u16);
+        let mut edited = data.clone();
+        c.editor.as_ref().unwrap().apply(c.day, &mut edited).unwrap();
+        assert_eq!(edited.agenda.entries[1].minutes, 75);
     }
 
     #[test]

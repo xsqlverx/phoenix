@@ -355,23 +355,28 @@ pub fn parse_quick_capture(raw: &str, today: NaiveDate) -> Option<Entry> {
     };
 
     let mut entry = Entry::new(&title, &date.to_string(), &time).ok()?;
+    entry.minutes = match kind.as_str() {
+        "class" | "lab" | "submission" | "assignment" | "deadline" => 45,
+        "exam" => 90,
+        _ => 25,
+    };
     entry.subject = subject;
     entry.kind = kind;
-    entry.minutes = 25;
     entry.rev = 1;
     Some(entry)
 }
 
 fn parse_time_token(low: &str, next: Option<&str>) -> Option<(String, bool)> {
     // Handles `4pm`, `4:30pm`, `16:00`, `4 pm`, `4:30 pm`
-    let has_suffix = low.ends_with("am") || low.ends_with("pm");
     let next_ampm = next
         .map(|n| matches!(n.to_ascii_lowercase().as_str(), "am" | "pm"))
         .unwrap_or(false);
 
-    if has_suffix {
-        let pm = low.ends_with("pm");
-        let core = &low[..low.len() - 2];
+    if let Some((core, pm)) = low
+        .strip_suffix("pm")
+        .map(|c| (c, true))
+        .or_else(|| low.strip_suffix("am").map(|c| (c, false)))
+    {
         let (h, m) = parse_hm(core)?;
         let h24 = to_24h(h, pm)?;
         return Some((format!("{h24:02}:{m:02}"), false));

@@ -396,10 +396,13 @@ unsafe fn interact(hwnd: HWND, action: Action) {
                         | Action::Edit(_)
                         | Action::Add
                         | Action::CoursePage(_)
+                        | Action::FocusCapture
+                        | Action::SelectCourse(_)
                 )
             {
                 s.nav_from = s.nav_progress(now_t);
                 s.nav_changed = now_t;
+                s.calendar.nav_open = false;
             }
 
             let navigating = (s.active != 1

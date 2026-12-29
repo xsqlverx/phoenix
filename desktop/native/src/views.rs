@@ -639,7 +639,7 @@ pub fn build_command(
             let tag = if p.time.is_empty() {
                 p.date.clone()
             } else {
-                format!("{} {}", &p.date[5..], p.time)
+                format!("{} {}", p.date.get(5..).unwrap_or(&p.date), p.time)
             };
             s.card(
                 mx + arena_w - badge_w - 5.,
@@ -2075,7 +2075,7 @@ pub fn build_settings(
         left_w - 28.,
         8.,
         theme::TEXT_DIM,
-        "Phoenix 0.6.0 · Win32 Direct2D · DPAPI Local Vault",
+        "Phoenix 0.6.2 · Win32 Direct2D · DPAPI Local Vault",
     );
 
     // Right panel: Tailscale Sync, Pair Code, Vault Backup/Restore
@@ -2151,8 +2151,8 @@ pub fn build_settings(
 
     let mut dy = my + 148.;
     if cal.reveal {
-        let first = study.code.get(..16).unwrap_or(&study.code);
-        let second = study.code.get(16..).unwrap_or("");
+        let first: String = study.code.chars().take(16).collect();
+        let second: String = study.code.chars().skip(16).collect();
         s.card(
             right_x + 14.,
             dy,

@@ -29,12 +29,15 @@ internal object Link {
     suspend fun load(ctx: Context) = withContext(Dispatchers.IO) {
         disk.withLock { current.value = StudyStore(ctx).read() }
     }
-    suspend fun update(ctx: Context, edit: (Study) -> Study) = withContext(Dispatchers.IO) {
+    suspend fun update(ctx: Context, backupBefore: Boolean = false, edit: (Study) -> Study) = withContext(Dispatchers.IO) {
         disk.withLock {
             val store = StudyStore(ctx)
             val previous = store.read()
             val next = edit(previous)
-            if (next != previous) store.save(next)
+            if (next != previous) {
+                if (backupBefore) store.snapshotBeforeRestore()
+                store.save(next)
+            }
             current.value = next
         }
     }

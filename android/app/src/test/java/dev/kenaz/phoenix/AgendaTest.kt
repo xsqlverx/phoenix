@@ -147,4 +147,36 @@ class AgendaTest {
         assertEquals(7, curve.size)
         assertTrue(curve.last() > curve.first())
     }
+
+    @Test fun captureSchedulingAndRollingBackups() {
+        val classRow = Entry("Lecture", "2027-01-04", "09:00", kind = "class", subject = "A205MAT01", minutes = 90)
+        val topicPred = Entry("Eigenvalues", "2027-01-04", "10:00", kind = "predicted", subject = "A205MAT01", minutes = 45)
+        val topicConf = Entry("Matrices", "2027-01-02", "10:00", kind = "confirmed", subject = "A205MAT01", minutes = 45)
+        val shortTask = Entry("Read summary", "2027-01-04", "18:00", kind = "", subject = "", minutes = 25)
+        val agenda = Agenda().schedule(classRow, 3).merge(Agenda(listOf(topicPred, topicConf, shortTask)))
+        assertEquals(3, agenda.entries.count { it.kind == "class" && it.minutes == 90 })
+        assertEquals(1, agenda.entries.count { it.kind == "predicted" })
+        assertEquals(1, agenda.entries.count { it.kind == "confirmed" })
+        assertEquals(25, agenda.entries.single { it.title == "Read summary" }.minutes)
+
+        val dir = Files.createTempDirectory("phoenix-backup-test").toFile()
+        try {
+            for (d in 10..19) {
+                writeEncryptedSnapshot(File(dir, "daily-2026-12-$d.bin"), byteArrayOf(d.toByte()))
+            }
+            pruneRollingBackups(dir, "daily-", ".bin", MAX_DAILY_BACKUPS)
+            val kept = dir.listFiles { f -> f.name.startsWith("daily-") }!!.map { it.name }.sorted()
+            assertEquals(MAX_DAILY_BACKUPS, kept.size)
+            assertEquals("daily-2026-12-13.bin", kept.first())
+            assertEquals("daily-2026-12-19.bin", kept.last())
+        } finally {
+            dir.listFiles()?.forEach { it.delete() }
+            dir.delete()
+        }
+
+        assertTrue(isNewerVersion("0.6.2", "0.5.0"))
+        assertTrue(isNewerVersion("0.6.10", "0.6.2"))
+        assertFalse(isNewerVersion("0.6.2", "0.6.2"))
+        assertFalse(isNewerVersion("0.5.0", "0.6.2"))
+    }
 }

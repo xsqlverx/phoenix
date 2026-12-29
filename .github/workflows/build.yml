@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', 'desktop/**', '.github/workflows/build.yml']
+    tags: ['v*']
 permissions:
   contents: read
 concurrency:
@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   android:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/morning-briefing'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -54,7 +54,7 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='14' versionName='0.6.1'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='15' versionName='0.6.2'" "$RUNNER_TEMP/badging.txt"
           grep -F "launchable-activity: name='dev.kenaz.phoenix.MainActivity'" "$RUNNER_TEMP/badging.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           sha256sum "$apk"
@@ -65,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   native:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/morning-briefing'
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -85,29 +85,58 @@ jobs:
             desktop/native/Cargo.lock
           if-no-files-found: error
 
-  windows:
-    if: github.ref == 'refs/heads/main'
-    runs-on: windows-latest
-    timeout-minutes: 45
-    defaults:
-      run:
-        working-directory: desktop
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [android, native]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
         with:
-          node-version: '24'
-          cache: npm
-          cache-dependency-path: desktop/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+          fetch-depth: 0
+      - name: Verify release tag belongs to main
+        run: |
+          set -euo pipefail
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+      - uses: android-actions/setup-android@v3
         with:
-          workspaces: desktop/src-tauri -> target
-      - run: npm ci
-      - run: npm run tauri -- build --no-bundle --ci
-      - run: Get-FileHash src-tauri/target/release/phoenix.exe | Format-List
-      - uses: actions/upload-artifact@v4
+          packages: 'build-tools;36.0.0'
+      - uses: actions/download-artifact@v4
         with:
-          name: Phoenix-Windows
-          path: desktop/src-tauri/target/release/phoenix.exe
-          if-no-files-found: error
+          name: Phoenix-Android
+          path: dist/android
+      - uses: actions/download-artifact@v4
+        with:
+          name: Phoenix-Native
+          path: dist/native
+      - name: Verify and publish GitHub release
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          ver="${tag#v}"
+          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk="dist/android/app-release.apk"
+          "$tools/apksigner" verify --verbose "$apk"
+          "$tools/apksigner" verify --print-certs "$apk" | tee cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: b14d6b7f9d48593f00eec5ca644fb3b7f2815d11898f925831d22824cd1fc296' cert.txt
+          "$tools/aapt" dump badging "$apk" > badging.txt
+          grep -F "package: name='dev.kenaz.phoenix.stable'" badging.txt
+          grep -F "versionName='$ver'" badging.txt
+          exe=$(find dist/native -name phoenix-native.exe -type f | head -n 1)
+          test -f "$exe"
+          cp "$apk" "Phoenix-$ver.apk"
+          cp "$exe" "Phoenix-$ver.exe"
+          sha256sum "Phoenix-$ver.apk" "Phoenix-$ver.exe" > SHA256SUMS
+          cat SHA256SUMS
+          notes="Phoenix $ver (Phase 0): Reconciles Windows scroll/keyboard/draft/deletion fixes with the 0.6 cockpit & morning briefing redesign, restores S2 class duration/weekly repeat/predicted/confirmed topics in Android CaptureView, fixes link.rs bounded request queue and non-class duration preservation, adds rolling 7-day + pre-restore encrypted local backups, and retires the Tauri CI job."
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "Phoenix-$ver.apk" "Phoenix-$ver.exe" SHA256SUMS --clobber
+          else
+            gh release create "$tag" "Phoenix-$ver.apk" "Phoenix-$ver.exe" SHA256SUMS --target "$GITHUB_SHA" --title "Phoenix $ver" --notes "$notes"
+          fi

@@ -50,15 +50,21 @@ private fun fetch(url: String, consume: (java.io.InputStream) -> Unit) {
     }
 }
 
+internal fun isNewerVersion(candidate: String, current: String): Boolean {
+    if (!candidate.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+"))) return false
+    val nextParts = candidate.split('.').map(String::toInt)
+    val currParts = current.split('.').map(String::toInt)
+    val delta = nextParts.zip(currParts).firstOrNull { p -> p.first != p.second }
+    return delta != null && delta.first > delta.second
+}
+
 private fun discover(): Release? {
     var release: Release? = null
     fetch("https://api.github.com/repos/xsqlverx/phoenix/releases/latest") {
         val json = JSONObject(it.bufferedReader().readText())
         val version = json.getString("tag_name").removePrefix("v")
         require(version.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+")))
-        val current = BuildConfig.VERSION_NAME.split('.').map(String::toInt)
-        val delta = version.split('.').map(String::toInt).zip(current).firstOrNull { p -> p.first != p.second }
-        if (delta == null || delta.first < delta.second) return@fetch
+        if (!isNewerVersion(version, BuildConfig.VERSION_NAME)) return@fetch
         val assets = json.getJSONArray("assets")
         val asset = (0 until assets.length()).map { n -> assets.getJSONObject(n) }
             .single { a -> a.getString("name") == "Phoenix-$version.apk" }

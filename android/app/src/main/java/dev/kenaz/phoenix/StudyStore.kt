@@ -13,6 +13,31 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import org.json.JSONObject
 
+internal const val MAX_DAILY_BACKUPS = 7
+internal const val MAX_PRE_RESTORE_BACKUPS = 5
+
+internal fun writeEncryptedSnapshot(target: File, bytes: ByteArray) {
+    target.parentFile?.mkdirs()
+    val temp = File(target.parentFile, "${target.name}.tmp")
+    temp.outputStream().use { out ->
+        out.write(bytes)
+        out.fd.sync()
+    }
+    if (!temp.renameTo(target)) {
+        temp.delete()
+        error("Could not finalize backup snapshot")
+    }
+}
+
+internal fun pruneRollingBackups(dir: File, prefix: String, suffix: String, keep: Int) {
+    val matching = dir.listFiles { f ->
+        f.isFile && f.name.startsWith(prefix) && f.name.endsWith(suffix)
+    }?.sortedBy { it.name } ?: return
+    if (matching.size > keep) {
+        matching.take(matching.size - keep).forEach { it.delete() }
+    }
+}
+
 internal data class Study(
     val agenda: Agenda = Agenda(),
     val code: String = "",
@@ -38,6 +63,7 @@ internal data class Study(
 
 internal class StudyStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "study-v1"))
+    private val backupsDir = File(context.noBackupFilesDir, "backups")
     private val key: SecretKey by lazy {
         val alias = "PhoenixStudyLocal"
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -63,13 +89,30 @@ internal class StudyStore(context: Context) {
         return out
     }
 
+    private fun hasExistingData(): Boolean =
+        file.baseFile.exists() || File(file.baseFile.path + ".bak").exists()
+
+    private fun saveDailySnapshot(bytes: ByteArray, day: LocalDate = LocalDate.now()) {
+        runCatching {
+            writeEncryptedSnapshot(File(backupsDir, "daily-$day.bin"), bytes)
+            pruneRollingBackups(backupsDir, "daily-", ".bin", MAX_DAILY_BACKUPS)
+        }
+    }
+
+    fun snapshotBeforeRestore() {
+        if (!hasExistingData()) return
+        val bytes = file.readFully()
+        writeEncryptedSnapshot(File(backupsDir, "pre-restore-${System.currentTimeMillis()}.bin"), bytes)
+        pruneRollingBackups(backupsDir, "pre-restore-", ".bin", MAX_PRE_RESTORE_BACKUPS)
+    }
+
     fun read(): Study {
-        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return Study()
+        if (!hasExistingData()) return Study()
         val bytes = file.readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, bytes.copyOf(12)))
         val json = JSONObject(cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString())
-        return Study(
+        val study = Study(
             agenda = Agenda.parse(json),
             code = json.getString("code"),
             motion = json.getBoolean("motion"),
@@ -81,6 +124,17 @@ internal class StudyStore(context: Context) {
             pinOnLockIn = json.optBoolean("pinOnLockIn", false),
             dndOnLockIn = json.optBoolean("dndOnLockIn", false)
         )
+        val hasDaily = backupsDir.listFiles { f ->
+            f.isFile && f.name.startsWith("daily-") && f.name.endsWith(".bin")
+        }?.isNotEmpty() == true
+        if (!hasDaily) {
+            runCatching {
+                val preUpgrade = File(backupsDir, "pre-upgrade.bin")
+                if (!preUpgrade.exists()) writeEncryptedSnapshot(preUpgrade, bytes)
+            }
+            saveDailySnapshot(bytes)
+        }
+        return study
     }
 
     fun save(data: Study) {
@@ -109,5 +163,6 @@ internal class StudyStore(context: Context) {
             file.failWrite(stream)
             throw e
         }
+        saveDailySnapshot(bytes)
     }
 }

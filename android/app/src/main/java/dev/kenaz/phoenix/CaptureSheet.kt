@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -21,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.time.LocalDate
@@ -31,12 +33,15 @@ import java.util.Locale
 
 private val captureKinds = listOf(
     "" to "Task",
+    "class" to "S2 class",
     "deadline" to "Deadline",
     "assignment" to "Assignment",
-    "lab" to "Lab",
+    "lab" to "Lab record",
     "submission" to "Submission",
     "exam" to "Exam",
-    "holiday" to "Holiday"
+    "holiday" to "Holiday",
+    "predicted" to "Predicted topic",
+    "confirmed" to "Confirmed topic"
 )
 
 @Composable
@@ -73,7 +78,15 @@ internal fun CaptureView(
     var overrideTime by remember(edit?.id, prefillSuggestion?.id) {
         mutableStateOf(edit?.time)
     }
-    var showAdjust by remember { mutableStateOf(edit != null || prefillSuggestion != null) }
+    var overrideMinutesText by remember(edit?.id, prefillSuggestion?.id) {
+        mutableStateOf(edit?.minutes?.toString())
+    }
+    var weeksText by remember(edit?.id, prefillSuggestion?.id) {
+        mutableStateOf("1")
+    }
+    var showAdjust by remember(edit?.id, prefillSuggestion?.id) {
+        mutableStateOf(edit != null || prefillSuggestion != null)
+    }
     var feedback by remember { mutableStateOf("") }
 
     val parsed = remember(rawLine, now) { parseQuickCapture(rawLine, now.withSecond(0).withNano(0)) }
@@ -85,7 +98,14 @@ internal fun CaptureView(
     }
     val resolvedDate = overrideDate ?: parsed?.date ?: initialDate
     val resolvedTime = overrideTime ?: parsed?.time ?: now.plusHours(1).withMinute(0).format(hm)
-    val resolvedMinutes = edit?.minutes ?: parsed?.minutes ?: 30
+    val defaultMinutes = when (resolvedKind) {
+        "class" -> 45
+        "exam" -> 90
+        "lab", "submission", "assignment", "deadline" -> 45
+        else -> parsed?.minutes ?: 25
+    }
+    val minutesInput = overrideMinutesText ?: defaultMinutes.toString()
+    val resolvedMinutes = minutesInput.toIntOrNull()
     val resolvedTitle = rawLine.filterNot { it.isISOControl() }.trim().take(80)
         .ifBlank { if (resolvedKind == "class") "Lecture" else "" }
 
@@ -122,7 +142,7 @@ internal fun CaptureView(
         }
 
         Text(
-            if (edit != null) "Update this item in place. Weekly S2 classes live under S2."
+            if (edit != null) "Update this item in place."
             else "Type one line—Phoenix detects course, kind, date, and time automatically.",
             fontSize = 13.sp,
             color = PhoenixPalette.TextSecondary
@@ -139,7 +159,8 @@ internal fun CaptureView(
         ) {
             if (rawLine.isEmpty()) {
                 Text(
-                    "e.g. Submit C record tomorrow 5pm",
+                    if (resolvedKind == "class") "Class detail / room (optional)"
+                    else "e.g. Submit C record tomorrow 5pm",
                     fontSize = 15.sp,
                     color = PhoenixPalette.TextMuted
                 )
@@ -161,7 +182,9 @@ internal fun CaptureView(
             kindTag,
             resolvedSubject.takeIf { it.isNotBlank() },
             dateTag,
-            resolvedTime
+            resolvedTime,
+            resolvedMinutes?.let { "${it}M" },
+            if (resolvedKind == "class" && edit == null) "${weeksText.ifBlank { "?" }}W" else null
         ).joinToString(" · ")
         Box(
             Modifier
@@ -208,7 +231,12 @@ internal fun CaptureView(
                                 .clip(PhoenixPalette.PillShape)
                                 .background(if (active) PhoenixPalette.Panel3 else Color.Transparent)
                                 .border(1.dp, if (active) PhoenixPalette.LineStrong else PhoenixPalette.Line, PhoenixPalette.PillShape)
-                                .clickable { overrideKind = id }
+                                .clickable {
+                                    if (id == "holiday") overrideSubject = "Campus"
+                                    else if (resolvedKind == "holiday") overrideSubject = null
+                                    overrideKind = id
+                                    feedback = ""
+                                }
                                 .padding(horizontal = 11.dp, vertical = 6.dp)
                         ) {
                             Text(label, fontSize = 12.sp, color = if (active) PhoenixPalette.SkyIce else PhoenixPalette.TextSecondary)
@@ -222,24 +250,148 @@ internal fun CaptureView(
                         color = PhoenixPalette.AmberCream
                     )
                 }
+                if (resolvedKind == "predicted" || resolvedKind == "confirmed") {
+                    Text(
+                        "Predicted topics forecast upcoming lectures; confirmed topics record covered syllabus.",
+                        fontSize = 12.sp,
+                        color = PhoenixPalette.SkyIce
+                    )
+                }
                 if (resolvedKind.isNotEmpty() && resolvedKind != "holiday") {
                     Text("SUBJECT", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = PhoenixPalette.TextMuted)
+                    semester.find { it.code == resolvedSubject }?.let {
+                        Text(it.name, fontSize = 12.sp, color = PhoenixPalette.SkyIce)
+                    }
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (listOf("Personal") + subjects).distinct().forEach { s ->
+                        (subjects + listOf("Personal")).distinct().forEach { s ->
                             val active = resolvedSubject == s
                             Box(
                                 Modifier
                                     .clip(PhoenixPalette.PillShape)
                                     .background(if (active) PhoenixPalette.Panel3 else Color.Transparent)
                                     .border(1.dp, if (active) PhoenixPalette.LineStrong else PhoenixPalette.Line, PhoenixPalette.PillShape)
-                                    .clickable { overrideSubject = s }
+                                    .clickable { overrideSubject = s; feedback = "" }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Text(s, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = if (active) PhoenixPalette.AmberCream else PhoenixPalette.TextSecondary)
                             }
                         }
                     }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(PhoenixPalette.InnerShape)
+                            .background(PhoenixPalette.Panel2)
+                            .border(1.dp, PhoenixPalette.Line, PhoenixPalette.InnerShape)
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        val subjectFieldValue = overrideSubject ?: parsed?.subject.orEmpty()
+                        if (subjectFieldValue.isEmpty()) {
+                            Text("Custom subject (or tap chip above)", fontSize = 12.5.sp, color = PhoenixPalette.TextMuted)
+                        }
+                        BasicTextField(
+                            value = subjectFieldValue,
+                            onValueChange = { overrideSubject = it.filterNot { c -> c.isISOControl() }.take(32); feedback = "" },
+                            singleLine = true,
+                            textStyle = TextStyle(color = PhoenixPalette.TextPrimary, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                            cursorBrush = SolidColor(PhoenixPalette.Sky),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
+
+                if (resolvedKind != "holiday") {
+                    Text("DURATION (MIN)", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = PhoenixPalette.TextMuted)
+                    val presets = if (resolvedKind == "class") listOf(45, 90, 135, 180) else listOf(15, 25, 45, 60, 90)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            presets.forEach { n ->
+                                val active = minutesInput == n.toString()
+                                Box(
+                                    Modifier
+                                        .clip(PhoenixPalette.PillShape)
+                                        .background(if (active) PhoenixPalette.Panel3 else Color.Transparent)
+                                        .border(1.dp, if (active) PhoenixPalette.LineStrong else PhoenixPalette.Line, PhoenixPalette.PillShape)
+                                        .clickable { overrideMinutesText = n.toString(); feedback = "" }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text("${n}m", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = if (active) PhoenixPalette.SkyIce else PhoenixPalette.TextSecondary)
+                                }
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .width(72.dp)
+                                .clip(PhoenixPalette.InnerShape)
+                                .background(PhoenixPalette.Panel2)
+                                .border(1.dp, PhoenixPalette.Line, PhoenixPalette.InnerShape)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            BasicTextField(
+                                value = minutesInput,
+                                onValueChange = {
+                                    overrideMinutesText = it.filter { ch -> ch in '0'..'9' }.take(3)
+                                    feedback = ""
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = TextStyle(color = PhoenixPalette.AmberCream, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace),
+                                cursorBrush = SolidColor(PhoenixPalette.Sky),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                    if (resolvedKind == "class") {
+                        Text(
+                            "Enter each uninterrupted block separately to keep breaks free.",
+                            fontSize = 11.5.sp,
+                            color = PhoenixPalette.TextMuted
+                        )
+                    }
+                }
+
+                if (resolvedKind == "class" && edit == null) {
+                    Text("WEEKLY CLASSES (1–24)", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = PhoenixPalette.TextMuted)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(1, 4, 12, 16).forEach { w ->
+                                val active = weeksText == w.toString()
+                                Box(
+                                    Modifier
+                                        .clip(PhoenixPalette.PillShape)
+                                        .background(if (active) PhoenixPalette.Panel3 else Color.Transparent)
+                                        .border(1.dp, if (active) PhoenixPalette.LineStrong else PhoenixPalette.Line, PhoenixPalette.PillShape)
+                                        .clickable { weeksText = w.toString(); feedback = "" }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text("${w}w", fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, color = if (active) PhoenixPalette.AmberCream else PhoenixPalette.TextSecondary)
+                                }
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .width(72.dp)
+                                .clip(PhoenixPalette.InnerShape)
+                                .background(PhoenixPalette.Panel2)
+                                .border(1.dp, PhoenixPalette.Line, PhoenixPalette.InnerShape)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            BasicTextField(
+                                value = weeksText,
+                                onValueChange = {
+                                    weeksText = it.filter(Char::isDigit).take(2)
+                                    feedback = ""
+                                },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                textStyle = TextStyle(color = PhoenixPalette.AmberCream, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace),
+                                cursorBrush = SolidColor(PhoenixPalette.Sky),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
                         Modifier
@@ -305,15 +457,29 @@ internal fun CaptureView(
                         feedback = "Type what needs to get done first."
                         return@clickable
                     }
-                    if (resolvedDate.year !in 2000..2099) {
-                        feedback = "Choose a date between 2000 and 2099."
+                    if (resolvedKind.isNotEmpty() && resolvedSubject.isBlank()) {
+                        feedback = "Choose or enter a subject (1–32 characters)."
+                        return@clickable
+                    }
+                    val n = if (resolvedKind == "class" && edit == null) weeksText.toIntOrNull() ?: 0 else 1
+                    if (n !in 1..24 || resolvedDate.year !in 2000..2099 || resolvedDate.plusWeeks(n - 1L).year > 2099) {
+                        feedback = "Choose 1–24 weeks within 2000–2099."
+                        return@clickable
+                    }
+                    val minutesVal = if (resolvedKind == "holiday") {
+                        edit?.minutes ?: 45
+                    } else {
+                        minutesInput.toIntOrNull() ?: 0
+                    }
+                    if (minutesVal !in 1..720) {
+                        feedback = "Choose a duration of 1–720 minutes."
                         return@clickable
                     }
                     val row = Entry(
                         title = resolvedTitle,
                         date = resolvedDate.toString(),
                         time = resolvedTime,
-                        minutes = resolvedMinutes.coerceIn(1, 720),
+                        minutes = minutesVal,
                         kind = resolvedKind,
                         subject = resolvedSubject
                     )
@@ -328,7 +494,7 @@ internal fun CaptureView(
                     }
                     onSave(suggestionId) { old ->
                         val agenda = if (edit == null) {
-                            old.agenda.schedule(row, 1)
+                            old.agenda.schedule(row, n)
                         } else {
                             val current = old.agenda.entries.first { it.id == edit.id }
                             check(current.stamp == edit.stamp)

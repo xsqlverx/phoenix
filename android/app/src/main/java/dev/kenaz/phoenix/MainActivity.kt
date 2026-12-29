@@ -86,6 +86,7 @@ internal fun Phoenix(
     openTab: String? = null,
     onConsumedTab: () -> Unit = {},
     commit: Commit,
+    restoreCommit: Commit = commit,
     editorCommit: EditorCommit
 ) {
     val context = LocalContext.current
@@ -402,7 +403,8 @@ internal fun Phoenix(
                 data = data,
                 busy = busy,
                 close = { devicesOpen = false },
-                commit = commit
+                commit = commit,
+                restoreCommit = restoreCommit
             )
         }
     }

@@ -76,12 +76,12 @@ internal fun StudyApp(openTab: String? = null, onConsumedTab: () -> Unit = {}) {
         }
         return
     }
-    fun persist(message: String, suggestionId: String?, transform: (Study) -> Study) {
+    fun persist(message: String, suggestionId: String?, backupBefore: Boolean = false, transform: (Study) -> Study) {
         if (busy) return
         busy = true
         scope.launch {
             try {
-                Link.update(context, transform)
+                Link.update(context, backupBefore = backupBefore, edit = transform)
                 suggestionId?.let { context.reviewed(it) }
                 if (message.isNotBlank()) context.notice(message)
             } catch (_: Exception) {
@@ -99,8 +99,9 @@ internal fun StudyApp(openTab: String? = null, onConsumedTab: () -> Unit = {}) {
         busy = busy,
         openTab = openTab,
         onConsumedTab = onConsumedTab,
-        commit = { message, transform -> persist(message, null, transform) },
-        editorCommit = { id, transform -> persist("Saved locally", id, transform) }
+        commit = { message, transform -> persist(message, null, false, transform) },
+        restoreCommit = { message, transform -> persist(message, null, true, transform) },
+        editorCommit = { id, transform -> persist("Saved locally", id, false, transform) }
     )
 }
 
@@ -109,7 +110,8 @@ internal fun DevicesPanel(
     data: Study,
     busy: Boolean,
     close: () -> Unit,
-    commit: Commit
+    commit: Commit,
+    restoreCommit: Commit = commit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -144,7 +146,7 @@ internal fun DevicesPanel(
     val receive = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             val pair = code.ifEmpty { data.code }
-            commit("Authenticated and merged. Reimporting the same file is safe.") { old ->
+            restoreCommit("Authenticated and merged. Reimporting the same file is safe.") { old ->
                 val bytes = checkNotNull(context.contentResolver.openInputStream(uri)).use { input ->
                     val out = ByteArrayOutputStream()
                     val buf = ByteArray(8192)
