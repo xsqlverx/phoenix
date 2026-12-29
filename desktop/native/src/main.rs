@@ -77,6 +77,18 @@ fn state(f: impl FnOnce(&mut State)) {
     })
 }
 
+unsafe fn effective_dpi(hwnd: HWND) -> f32 {
+    let sys = GetDpiForWindow(hwnd) as f32;
+    let mut r = RECT::default();
+    if GetClientRect(hwnd, &mut r).is_ok() && r.right > 0 && r.bottom > 0 {
+        let dip_w = r.right as f32 * 96. / sys;
+        let dip_h = r.bottom as f32 * 96. / sys;
+        let zoom = (dip_w / 1400.).min(dip_h / 820.).clamp(1.0, 1.25);
+        return sys * zoom;
+    }
+    sys
+}
+
 impl State {
     fn progress(&self, t: f32) -> f32 {
         if self.motion {
@@ -125,7 +137,7 @@ impl State {
     unsafe fn arrange(&mut self, hwnd: HWND) {
         let mut r = RECT::default();
         if GetClientRect(hwnd, &mut r).is_ok() && r.right > 0 && r.bottom > 0 {
-            let scale = 96. / GetDpiForWindow(hwnd) as f32;
+            let scale = 96. / effective_dpi(hwnd);
             let (w, h) = (r.right as f32 * scale, r.bottom as f32 * scale);
             self.calendar.render_tab(self.active, w, h, &self.data);
             if let Some(renderer) = &self.renderer {
@@ -149,7 +161,7 @@ impl State {
                 hwnd,
                 r.right as u32,
                 r.bottom as u32,
-                GetDpiForWindow(hwnd) as f32,
+                effective_dpi(hwnd),
                 None,
             )?);
         }
@@ -474,8 +486,8 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_GETMINMAXINFO => {
             let scale = GetDpiForWindow(hwnd) as f32 / 96.;
             (*(lp.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT {
-                x: (720. * scale) as i32,
-                y: (520. * scale) as i32,
+                x: (860. * scale) as i32,
+                y: (600. * scale) as i32,
             };
         }
         WM_DPICHANGED => {
@@ -554,7 +566,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                         hwnd,
                         r.right as u32,
                         r.bottom as u32,
-                        GetDpiForWindow(hwnd) as f32,
+                        effective_dpi(hwnd),
                         Some(windows::Win32::Graphics::Gdi::HDC(wp.0 as _)),
                     ) {
                         let t = s.start.elapsed().as_secs_f32();
@@ -640,7 +652,7 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_LBUTTONUP => {
             wake(hwnd);
-            let scale = 96. / GetDpiForWindow(hwnd) as f32;
+            let scale = 96. / effective_dpi(hwnd);
             let (x, y) = (
                 lp.0 as i16 as f32 * scale,
                 (lp.0 >> 16) as i16 as f32 * scale,
@@ -884,8 +896,8 @@ fn main() -> Result<()> {
         let dpi = GetDpiForSystem();
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
-        let target_w = ((1040 * dpi / 96) as i32).min((sw - 48).max(720));
-        let target_h = ((640 * dpi / 96) as i32).min((sh - 64).max(520));
+        let target_w = ((1160 * dpi / 96) as i32).min((sw - 48).max(860));
+        let target_h = ((720 * dpi / 96) as i32).min((sh - 64).max(600));
         let mut r = RECT {
             right: target_w,
             bottom: target_h,

@@ -34,35 +34,42 @@ pub fn build_shell(
     now: DateTime<Local>,
 ) -> (f32, f32, f32, f32) {
     use Action::*;
-    let margin = (w * 0.018).clamp(13., 22.);
-    let top_y = 10.;
-    let logo_sz = 21.;
+    let margin = (w * 0.020).clamp(18., 28.);
+    let top_y = 13.;
+    let logo_sz = 28.;
 
     s.lane = 0;
     s.logo_box = Some((margin + 2., top_y, logo_sz));
 
-    // Top bar brand & clock (25% scaled)
-    s.label_bold(margin + 29., top_y + 1., 116., 10., theme::TEXT_PRIMARY, "P H O E N I X");
+    // Top bar brand & clock
+    s.label_bold(
+        margin + 37.,
+        top_y + 1.,
+        150.,
+        13.5,
+        theme::TEXT_PRIMARY,
+        "P H O E N I X",
+    );
     s.mono_label(
-        margin + 29.,
-        top_y + 12.,
-        190.,
-        8.2,
+        margin + 37.,
+        top_y + 17.,
+        240.,
+        10.5,
         theme::TEXT_DIM,
         now.format("%a %d %b  ·  %H:%M").to_string().to_uppercase(),
     );
 
     // Top-right status pill + Quick capture trigger
     let right_x = w - margin;
-    let cta_w = 88.;
-    let sync_w = 132.;
-    let sync_x = right_x - cta_w - 8. - sync_w;
+    let cta_w = 134.;
+    let sync_w = 194.;
+    let sync_x = right_x - cta_w - 10. - sync_w;
     let sync_label = if study.online {
         let st = link::status();
         if st.contains("Synced") {
             "● SYNCED · TAILSCALE".to_string()
         } else {
-            format!("● {}", short_name(&st.to_uppercase(), 18))
+            format!("● {}", short_name(&st.to_uppercase(), 20))
         }
     } else {
         "○ LOCAL · DEVICES".to_string()
@@ -76,8 +83,8 @@ pub fn build_shell(
         sync_x,
         top_y + 1.,
         sync_w,
-        21.,
-        10.5,
+        28.,
+        14.,
         theme::GLASS,
         0.85,
         if study.online {
@@ -89,11 +96,11 @@ pub fn build_shell(
         Tab(4),
     );
     s.mono_center(
-        sync_x + 4.,
+        sync_x + 6.,
         top_y + 1.,
-        sync_w - 8.,
-        21.,
-        8.2,
+        sync_w - 12.,
+        28.,
+        10.5,
         sync_color,
         sync_label,
     );
@@ -102,8 +109,8 @@ pub fn build_shell(
         right_x - cta_w,
         top_y + 1.,
         cta_w,
-        21.,
-        10.5,
+        28.,
+        14.,
         theme::AMBER,
         0.16,
         theme::AMBER,
@@ -114,8 +121,8 @@ pub fn build_shell(
         right_x - cta_w,
         top_y + 1.,
         cta_w,
-        21.,
-        8.8,
+        28.,
+        11.5,
         theme::AMBER_CREAM,
         if active == 0 {
             "+ Quick Capture"
@@ -124,22 +131,22 @@ pub fn build_shell(
         },
     );
 
-    s.rect(margin, 40., w - margin * 2., 1., 0., theme::BORDER, 0.08, Idle);
+    s.rect(margin, 50., w - margin * 2., 1., 0., theme::BORDER, 0.08, Idle);
 
     // Collapsible Left Navigation Rail:
-    // Slim 36px strip stays in normal scene; expanded 196px frosted drawer sits in overlay layer.
+    // 48px icon strip stays in normal scene; 252px frosted drawer sits in overlay layer.
     let rail_x = margin;
-    let rail_y = 48.;
-    let rail_w_collapsed = 36.;
-    let rail_w_expanded = 196.;
-    let rail_h = (h - rail_y - 12.).max(320.);
+    let rail_y = 60.;
+    let rail_w_collapsed = 48.;
+    let rail_w_expanded = 252.;
+    let rail_h = (h - rail_y - 16.).max(400.);
 
     s.card(
         rail_x,
         rail_y,
         rail_w_collapsed,
         rail_h,
-        11.,
+        14.,
         theme::RAIL,
         0.86,
         theme::BORDER,
@@ -149,11 +156,11 @@ pub fn build_shell(
 
     // Expand toggle icon button at top of collapsed rail
     s.card(
-        rail_x + 5.,
-        rail_y + 6.,
-        26.,
-        26.,
-        8.,
+        rail_x + 7.,
+        rail_y + 8.,
+        34.,
+        34.,
+        10.,
         theme::SURFACE_ALT,
         0.90,
         theme::SKY,
@@ -161,18 +168,18 @@ pub fn build_shell(
         ToggleNav,
     );
     s.mdl2_center(
-        rail_x + 5.,
-        rail_y + 6.,
-        26.,
-        26.,
-        11.,
+        rail_x + 7.,
+        rail_y + 8.,
+        34.,
+        34.,
+        14.,
         theme::TEXT_PRIMARY,
         "\u{E700}",
     );
     s.rect(
-        rail_x + 7.,
-        rail_y + 38.,
-        22.,
+        rail_x + 9.,
+        rail_y + 49.,
+        30.,
         1.,
         0.,
         theme::BORDER,
@@ -188,20 +195,20 @@ pub fn build_shell(
         ("5", "Settings", "\u{E713}"),
     ];
 
-    let nav_y0 = rail_y + 45.;
-    let nav_step = 30.;
-    let nav_h = 26.;
+    let nav_y0 = rail_y + 58.;
+    let nav_step = 42.;
+    let nav_h = 34.;
     s.nav_anchor = Some((rail_x + 2., nav_y0, nav_step, nav_h));
 
     for (idx, (_, _, icon)) in nav_items.iter().enumerate() {
         let ny = nav_y0 + idx as f32 * nav_step;
         let is_on = idx == active;
         s.card(
-            rail_x + 5.,
+            rail_x + 7.,
             ny,
-            26.,
+            34.,
             nav_h,
-            8.,
+            10.,
             if is_on {
                 theme::SKY_DEEP
             } else {
@@ -213,11 +220,11 @@ pub fn build_shell(
             Tab(idx),
         );
         s.mdl2_center(
-            rail_x + 5.,
+            rail_x + 7.,
             ny,
-            26.,
+            34.,
             nav_h,
-            11.,
+            14.,
             if is_on {
                 theme::SKY
             } else {
@@ -229,14 +236,14 @@ pub fn build_shell(
 
     let today = now.date_naive();
     let streak = execution_streak(study, today);
-    let bottom_y = rail_y + rail_h - 32.;
-    if bottom_y > nav_y0 + 5. * nav_step + 30. {
+    let bottom_y = rail_y + rail_h - 42.;
+    if bottom_y > nav_y0 + 5. * nav_step + 38. {
         s.card(
-            rail_x + 5.,
-            bottom_y - 28.,
-            26.,
-            22.,
-            7.,
+            rail_x + 7.,
+            bottom_y - 36.,
+            34.,
+            28.,
+            9.,
             theme::SURFACE,
             0.78,
             if streak > 0 {
@@ -248,11 +255,11 @@ pub fn build_shell(
             ToggleNav,
         );
         s.mono_center(
-            rail_x + 5.,
-            bottom_y - 28.,
-            26.,
-            22.,
-            8.,
+            rail_x + 7.,
+            bottom_y - 36.,
+            34.,
+            28.,
+            10.5,
             if streak > 0 {
                 theme::AMBER_CREAM
             } else {
@@ -262,11 +269,11 @@ pub fn build_shell(
         );
     }
     s.card(
-        rail_x + 5.,
+        rail_x + 7.,
         bottom_y,
-        26.,
-        26.,
-        8.,
+        34.,
+        34.,
+        10.,
         theme::SURFACE_ALT,
         0.78,
         theme::BORDER,
@@ -274,34 +281,34 @@ pub fn build_shell(
         OpenPdfRoot,
     );
     s.mdl2_center(
-        rail_x + 5.,
+        rail_x + 7.,
         bottom_y,
-        26.,
-        26.,
-        10.5,
+        34.,
+        34.,
+        13.5,
         theme::SKY,
         "\u{E838}",
     );
 
     // Build Expanded Frosted Glass Nav Drawer into overlay layer
     s.nav_drawer = Some((rail_x, rail_y, rail_w_collapsed, rail_w_expanded, rail_h));
-    s.overlay_logo_box = Some((rail_x + 10., rail_y + 9., 18.));
+    s.overlay_logo_box = Some((rail_x + 12., rail_y + 11., 22.));
     s.set_overlay(true);
 
     s.label_bold(
-        rail_x + 33.,
-        rail_y + 11.,
-        105.,
-        9.8,
+        rail_x + 41.,
+        rail_y + 13.,
+        140.,
+        12.5,
         theme::TEXT_PRIMARY,
         "P H O E N I X",
     );
     s.card(
-        rail_x + rail_w_expanded - 30.,
-        rail_y + 7.,
-        22.,
-        22.,
-        7.,
+        rail_x + rail_w_expanded - 38.,
+        rail_y + 9.,
+        28.,
+        28.,
+        8.,
         theme::SURFACE_ALT,
         0.88,
         theme::BORDER,
@@ -309,19 +316,19 @@ pub fn build_shell(
         ToggleNav,
     );
     s.mdl2_center(
-        rail_x + rail_w_expanded - 30.,
-        rail_y + 7.,
-        22.,
-        22.,
-        9.5,
+        rail_x + rail_w_expanded - 38.,
+        rail_y + 9.,
+        28.,
+        28.,
+        12.,
         theme::TEXT_SECONDARY,
         "\u{E76B}",
     );
 
     s.rect(
-        rail_x + 10.,
-        rail_y + 37.,
-        rail_w_expanded - 20.,
+        rail_x + 12.,
+        rail_y + 47.,
+        rail_w_expanded - 24.,
         1.,
         0.,
         theme::BORDER,
@@ -329,17 +336,17 @@ pub fn build_shell(
         Idle,
     );
 
-    let ov_nav_y0 = rail_y + 45.;
-    s.overlay_nav_anchor = Some((rail_x + 5., ov_nav_y0, nav_step, nav_h));
+    let ov_nav_y0 = rail_y + 58.;
+    s.overlay_nav_anchor = Some((rail_x + 6., ov_nav_y0, nav_step, nav_h));
     for (idx, (key, title, icon)) in nav_items.iter().enumerate() {
         let ny = ov_nav_y0 + idx as f32 * nav_step;
         let is_on = idx == active;
         s.card(
-            rail_x + 9.,
+            rail_x + 11.,
             ny,
-            rail_w_expanded - 18.,
+            rail_w_expanded - 22.,
             nav_h,
-            8.,
+            10.,
             if is_on {
                 theme::SKY_DEEP
             } else {
@@ -351,11 +358,11 @@ pub fn build_shell(
             Tab(idx),
         );
         s.mdl2_center(
-            rail_x + 14.,
+            rail_x + 17.,
             ny,
-            18.,
+            22.,
             nav_h,
-            10.5,
+            13.5,
             if is_on {
                 theme::SKY
             } else {
@@ -365,39 +372,39 @@ pub fn build_shell(
         );
         if is_on {
             s.label_bold(
-                rail_x + 36.,
-                ny + 6.,
-                rail_w_expanded - 66.,
-                10.,
+                rail_x + 45.,
+                ny + 8.,
+                rail_w_expanded - 82.,
+                13.,
                 theme::TEXT_PRIMARY,
                 *title,
             );
         } else {
             s.label(
-                rail_x + 36.,
-                ny + 6.,
-                rail_w_expanded - 66.,
-                10.,
+                rail_x + 45.,
+                ny + 8.,
+                rail_w_expanded - 82.,
+                13.,
                 theme::TEXT_SECONDARY,
                 *title,
             );
         }
         s.mono_right(
-            rail_x + 36.,
-            ny + 7.,
-            rail_w_expanded - 52.,
-            8.,
+            rail_x + 45.,
+            ny + 10.,
+            rail_w_expanded - 66.,
+            10.5,
             if is_on { theme::SKY } else { theme::TEXT_DIM },
             *key,
         );
     }
 
     // Compact 28D Consistency Matrix inside expanded drawer
-    let grid_top = ov_nav_y0 + 5. * nav_step + 8.;
+    let grid_top = ov_nav_y0 + 5. * nav_step + 10.;
     s.rect(
-        rail_x + 11.,
+        rail_x + 14.,
         grid_top - 4.,
-        rail_w_expanded - 22.,
+        rail_w_expanded - 28.,
         1.,
         0.,
         theme::BORDER,
@@ -405,18 +412,18 @@ pub fn build_shell(
         Idle,
     );
     s.mono_label(
-        rail_x + 11.,
-        grid_top + 4.,
-        rail_w_expanded - 70.,
-        8.,
+        rail_x + 14.,
+        grid_top + 6.,
+        rail_w_expanded - 94.,
+        10.,
         theme::TEXT_DIM,
         "28D GRID",
     );
     s.mono_right(
-        rail_x + 11.,
-        grid_top + 4.,
-        rail_w_expanded - 22.,
-        8.,
+        rail_x + 14.,
+        grid_top + 6.,
+        rail_w_expanded - 28.,
+        10.,
         if streak > 0 {
             theme::AMBER_CREAM
         } else {
@@ -426,13 +433,13 @@ pub fn build_shell(
     );
 
     let cells = consistency_grid(study, today);
-    let g_pad = 12.;
+    let g_pad = 14.;
     let usable_g = rail_w_expanded - g_pad * 2.;
     let col_step = usable_g / 7.;
-    let cell_sz = (col_step - 4.5).clamp(11., 15.);
-    let row_step = cell_sz + 4.;
+    let cell_sz = (col_step - 5.).clamp(14., 22.);
+    let row_step = cell_sz + 5.;
     let gx0 = rail_x + g_pad + (col_step - cell_sz) * 0.5;
-    let gy0 = grid_top + 20.;
+    let gy0 = grid_top + 26.;
     let mut active_days = 0usize;
 
     for (idx, cell) in cells.iter().enumerate() {
@@ -457,7 +464,7 @@ pub fn build_shell(
             cy,
             cell_sz,
             cell_sz,
-            3.8,
+            5.,
             fill,
             alpha,
             if cell.is_today { theme::CREAM } else { bc },
@@ -468,22 +475,22 @@ pub fn build_shell(
 
     let after_grid = gy0 + 4. * row_step + 4.;
     s.mono_label(
-        rail_x + 11.,
+        rail_x + 14.,
         after_grid,
-        rail_w_expanded - 22.,
-        7.8,
+        rail_w_expanded - 28.,
+        10.,
         theme::TEXT_DIM,
         format!("{active_days}/28 active days"),
     );
 
     // Synced PDFs inside expanded drawer
-    let pdf_top = after_grid + 18.;
-    let rail_bottom = rail_y + rail_h - 10.;
-    if rail_bottom - pdf_top >= 58. {
+    let pdf_top = after_grid + 24.;
+    let rail_bottom = rail_y + rail_h - 12.;
+    if rail_bottom - pdf_top >= 74. {
         s.rect(
-            rail_x + 11.,
+            rail_x + 14.,
             pdf_top - 4.,
-            rail_w_expanded - 22.,
+            rail_w_expanded - 28.,
             1.,
             0.,
             theme::BORDER,
@@ -491,19 +498,19 @@ pub fn build_shell(
             Idle,
         );
         s.mono_label(
-            rail_x + 11.,
-            pdf_top + 4.,
-            rail_w_expanded - 68.,
-            8.,
+            rail_x + 14.,
+            pdf_top + 6.,
+            rail_w_expanded - 84.,
+            10.,
             theme::TEXT_DIM,
             "SYNCED PDFS",
         );
         s.card(
-            rail_x + rail_w_expanded - 52.,
-            pdf_top + 1.,
-            41.,
-            16.,
-            8.,
+            rail_x + rail_w_expanded - 68.,
+            pdf_top + 2.,
+            54.,
+            21.,
+            10.5,
             theme::SURFACE_ALT,
             0.85,
             theme::BORDER,
@@ -511,37 +518,37 @@ pub fn build_shell(
             OpenPdfRoot,
         );
         s.mono_center(
-            rail_x + rail_w_expanded - 52.,
-            pdf_top + 1.,
-            41.,
-            16.,
-            7.8,
+            rail_x + rail_w_expanded - 68.,
+            pdf_top + 2.,
+            54.,
+            21.,
+            10.,
             theme::SKY,
             "Folder",
         );
 
-        let mut py = pdf_top + 22.;
+        let mut py = pdf_top + 30.;
         if cal.pdfs.is_empty() {
             s.wrapped(
-                rail_x + 11.,
+                rail_x + 14.,
                 py,
-                rail_w_expanded - 22.,
-                32.,
-                8.5,
+                rail_w_expanded - 28.,
+                40.,
+                11.,
                 theme::TEXT_DIM,
                 "Drop PDFs into Documents\\Phoenix",
             );
         } else {
             for (pi, pdf) in cal.pdfs.iter().enumerate() {
-                if py + 22. > rail_bottom {
+                if py + 28. > rail_bottom {
                     break;
                 }
                 s.card(
-                    rail_x + 10.,
+                    rail_x + 12.,
                     py,
-                    rail_w_expanded - 20.,
-                    20.,
-                    6.,
+                    rail_w_expanded - 24.,
+                    26.,
+                    8.,
                     theme::SURFACE,
                     0.78,
                     theme::BORDER,
@@ -549,23 +556,23 @@ pub fn build_shell(
                     OpenPdf(pi),
                 );
                 s.mono_label(
-                    rail_x + 16.,
-                    py + 4.,
-                    rail_w_expanded - 32.,
-                    8.,
+                    rail_x + 20.,
+                    py + 6.,
+                    rail_w_expanded - 40.,
+                    10.5,
                     theme::SKY,
                     short_name(&pdf.name, 22),
                 );
-                py += 24.;
+                py += 31.;
             }
         }
     }
 
     s.set_overlay(false);
 
-    let gap = 10.;
+    let gap = 14.;
     let mx = rail_x + rail_w_collapsed + gap;
-    let mw = (w - mx - margin).max(300.);
+    let mw = (w - mx - margin).max(520.);
     (mx, rail_y, mw, rail_h)
 }
 
@@ -578,10 +585,10 @@ pub fn build_command(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 10.;
-    let arena_w = (mw * 0.58).clamp(320., 640.);
+    let gap = 14.;
+    let arena_w = (mw * 0.57).clamp(400., 960.);
     let runway_x = mx + arena_w + gap;
-    let runway_w = (mw - arena_w - gap).max(190.);
+    let runway_w = (mw - arena_w - gap).max(260.);
 
     let today = now.date_naive();
     let budget = study.effective_focus_minutes();
@@ -589,15 +596,15 @@ pub fn build_command(
 
     s.lane = 1;
 
-    // 1. Quick Capture Bar (25% scaled)
-    let cap_h = 35.;
+    // 1. Quick Capture Bar
+    let cap_h = 46.;
     let cap_active = cal.capture_active;
     s.card(
         mx,
         my,
         arena_w,
         cap_h,
-        10.5,
+        13.,
         theme::SURFACE,
         0.92,
         if cap_active {
@@ -611,11 +618,11 @@ pub fn build_command(
 
     if cap_active {
         let preview = parse_quick_capture(&cal.capture_text, today);
-        let badge_w = if preview.is_some() { 94. } else { 58. };
+        let badge_w = if preview.is_some() { 132. } else { 96. };
         let typed = if cal.capture_text.is_empty() {
             "│".to_string()
         } else {
-            let max_c = ((arena_w - badge_w - 24.) / 6.).max(14.) as usize;
+            let max_c = ((arena_w - badge_w - 34.) / 7.5).max(16.) as usize;
             let tail: String = cal
                 .capture_text
                 .chars()
@@ -628,10 +635,10 @@ pub fn build_command(
             format!("{tail}│")
         };
         s.label(
-            mx + 11.,
-            my + 10.,
-            arena_w - badge_w - 18.,
-            10.,
+            mx + 15.,
+            my + 13.,
+            arena_w - badge_w - 26.,
+            13.5,
             theme::TEXT_PRIMARY,
             typed,
         );
@@ -642,11 +649,11 @@ pub fn build_command(
                 format!("{} {}", p.date.get(5..).unwrap_or(&p.date), p.time)
             };
             s.card(
-                mx + arena_w - badge_w - 5.,
-                my + 6.,
+                mx + arena_w - badge_w - 8.,
+                my + 8.,
                 badge_w,
-                22.,
-                7.,
+                30.,
+                9.,
                 theme::SKY_DEEP,
                 0.24,
                 theme::SKY,
@@ -654,53 +661,53 @@ pub fn build_command(
                 SubmitCapture,
             );
             s.mono_center(
-                mx + arena_w - badge_w - 5.,
-                my + 6.,
+                mx + arena_w - badge_w - 8.,
+                my + 8.,
                 badge_w,
-                22.,
-                8.,
+                30.,
+                10.5,
                 theme::AMBER_CREAM,
                 format!("Save {tag}"),
             );
         } else {
             s.mono_right(
-                mx + arena_w - badge_w - 8.,
-                my + 11.,
+                mx + arena_w - badge_w - 12.,
+                my + 15.,
                 badge_w,
-                8.2,
+                10.5,
                 theme::TEXT_DIM,
                 "ENTER / ESC",
             );
         }
     } else {
         s.label(
-            mx + 11.,
-            my + 10.,
-            arena_w - 82.,
-            9.8,
+            mx + 15.,
+            my + 13.,
+            arena_w - 106.,
+            13.,
             theme::TEXT_DIM,
             "Quick capture: \"it lab 4pm tomorrow\" — Enter",
         );
         s.mono_right(
-            mx + arena_w - 72.,
-            my + 11.,
-            60.,
-            8.,
+            mx + arena_w - 94.,
+            my + 15.,
+            78.,
+            10.5,
             theme::SKY,
             "[/] TYPE",
         );
     }
 
-    // 2. Hero Priority Block + Live Lock-In Tunnel (~0.75x)
+    // 2. Hero Priority Block + Live Lock-In Tunnel
     let hero_y = my + cap_h + gap;
-    let hero_h = 168.;
+    let hero_h = (mh * 0.36).clamp(215., 268.);
     let lock_on = cal.lock_running;
     s.card(
         mx,
         hero_y,
         arena_w,
         hero_h,
-        13.5,
+        16.,
         theme::HERO_CARD,
         0.95,
         if lock_on {
@@ -737,10 +744,10 @@ pub fn build_command(
         "CLEAR DECK"
     };
     s.mono_label(
-        mx + 14.,
-        hero_y + 11.,
+        mx + 18.,
+        hero_y + 15.,
         arena_w * 0.55,
-        8.,
+        10.5,
         if lock_on {
             theme::AMBER
         } else {
@@ -751,10 +758,10 @@ pub fn build_command(
 
     if let Some(gap_mins) = tight_gap {
         s.mono_right(
-            mx + 14.,
-            hero_y + 11.,
-            arena_w - 28.,
-            8.,
+            mx + 18.,
+            hero_y + 15.,
+            arena_w - 36.,
+            10.5,
             theme::AMBER_CREAM,
             format!("{gap_mins}m WINDOW"),
         );
@@ -767,10 +774,10 @@ pub fn build_command(
             "FOCUS".to_string()
         };
         s.mono_right(
-            mx + 14.,
-            hero_y + 11.,
-            arena_w - 28.,
-            8.,
+            mx + 18.,
+            hero_y + 15.,
+            arena_w - 36.,
+            10.5,
             theme::TEXT_SECONDARY,
             meta,
         );
@@ -784,18 +791,18 @@ pub fn build_command(
             .map(|(_, e)| short_name(&e.title, 48))
             .unwrap_or_else(|| format!("{budget}m Deep Focus Block"));
         s.label_bold(
-            mx + 14.,
-            hero_y + 29.,
-            arena_w - 28.,
-            12.,
+            mx + 18.,
+            hero_y + 38.,
+            arena_w - 36.,
+            15.5,
             theme::TEXT_PRIMARY,
             title_str,
         );
         s.mono_label(
-            mx + 14.,
-            hero_y + 50.,
-            arena_w - 28.,
-            28.,
+            mx + 18.,
+            hero_y + 66.,
+            arena_w - 36.,
+            38.,
             if rem == 0 {
                 theme::MINT
             } else {
@@ -808,10 +815,10 @@ pub fn build_command(
             },
         );
         s.bars.push(BarScene {
-            x: mx + 14.,
-            y: hero_y + 92.,
-            w: arena_w - 28.,
-            h: 6.,
+            x: mx + 18.,
+            y: hero_y + 124.,
+            w: arena_w - 36.,
+            h: 8.,
             ratio: cal.lock_progress(),
             color: if rem == 0 {
                 theme::MINT
@@ -821,16 +828,16 @@ pub fn build_command(
             track_color: theme::BORDER,
         });
 
-        let btn_y = hero_y + hero_h - 38.;
-        let finish_w = (arena_w - 40.) * 0.48;
-        let pause_w = (arena_w - 40.) * 0.28;
-        let cancel_w = arena_w - 40. - finish_w - pause_w;
+        let btn_y = hero_y + hero_h - 48.;
+        let finish_w = (arena_w - 52.) * 0.48;
+        let pause_w = (arena_w - 52.) * 0.28;
+        let cancel_w = arena_w - 52. - finish_w - pause_w;
         s.card(
-            mx + 14.,
+            mx + 18.,
             btn_y,
             finish_w,
-            26.,
-            13.,
+            34.,
+            16.,
             theme::MINT,
             0.92,
             theme::MINT,
@@ -838,39 +845,39 @@ pub fn build_command(
             FinishLock,
         );
         s.bold_center(
-            mx + 14.,
+            mx + 18.,
             btn_y,
             finish_w,
-            26.,
-            9.5,
+            34.,
+            12.5,
             theme::BG,
             "✓ Complete & Log",
         );
         s.button(
-            mx + 14. + finish_w + 6.,
+            mx + 18. + finish_w + 8.,
             btn_y,
             pause_w,
-            26.,
+            34.,
             if cal.lock_paused { "Resume" } else { "Pause" },
             ToggleLockPause,
             false,
         );
         s.button(
-            mx + 14. + finish_w + pause_w + 12.,
+            mx + 18. + finish_w + pause_w + 16.,
             btn_y,
             cancel_w,
-            26.,
+            34.,
             "Cancel",
             CancelLock,
             false,
         );
     } else if let Some((h_idx, e)) = active_entry {
         s.wrapped(
-            mx + 14.,
-            hero_y + 28.,
-            arena_w - 28.,
-            40.,
-            15.,
+            mx + 18.,
+            hero_y + 38.,
+            arena_w - 36.,
+            52.,
+            19.5,
             theme::TEXT_PRIMARY,
             &e.title,
         );
@@ -889,20 +896,20 @@ pub fn build_command(
         };
         if let Some((pdf_idx, pdf)) = matching_pdf {
             s.mono_label(
-                mx + 14.,
-                hero_y + 73.,
-                arena_w * 0.45,
-                8.8,
+                mx + 18.,
+                hero_y + 96.,
+                arena_w * 0.44,
+                11.5,
                 theme::TEXT_SECONDARY,
                 due_str,
             );
-            let pw = (arena_w * 0.48).min(150.);
+            let pw = (arena_w * 0.48).min(200.);
             s.card(
-                mx + arena_w - 14. - pw,
-                hero_y + 70.,
+                mx + arena_w - 18. - pw,
+                hero_y + 92.,
                 pw,
-                18.,
-                9.,
+                24.,
+                12.,
                 theme::SURFACE_ALT,
                 0.88,
                 theme::SKY,
@@ -910,36 +917,36 @@ pub fn build_command(
                 OpenPdf(pdf_idx),
             );
             s.mono_center(
-                mx + arena_w - 14. - pw + 4.,
-                hero_y + 70.,
-                pw - 8.,
-                18.,
-                7.8,
+                mx + arena_w - 18. - pw + 6.,
+                hero_y + 92.,
+                pw - 12.,
+                24.,
+                10.5,
                 theme::SKY,
                 format!("PDF: {} ↗", short_name(&pdf.name, 16)),
             );
         } else {
             s.mono_label(
-                mx + 14.,
-                hero_y + 73.,
-                arena_w - 28.,
-                8.8,
+                mx + 18.,
+                hero_y + 96.,
+                arena_w - 36.,
+                11.5,
                 theme::TEXT_SECONDARY,
                 due_str,
             );
         }
 
-        let chip_y = hero_y + 96.;
-        let cw = 36.;
+        let chip_y = hero_y + 124.;
+        let cw = 48.;
         for (ci, mins) in [15u16, 25, 45, 60].into_iter().enumerate() {
-            let cx = mx + 14. + ci as f32 * (cw + 5.);
+            let cx = mx + 18. + ci as f32 * (cw + 7.);
             let selected = budget == mins;
             s.card(
                 cx,
                 chip_y,
                 cw,
-                18.,
-                9.,
+                24.,
+                12.,
                 if selected {
                     theme::AMBER
                 } else {
@@ -958,8 +965,8 @@ pub fn build_command(
                 cx,
                 chip_y,
                 cw,
-                18.,
-                8.2,
+                24.,
+                11.,
                 if selected {
                     theme::AMBER_CREAM
                 } else {
@@ -969,77 +976,77 @@ pub fn build_command(
             );
         }
 
-        let btn_y = hero_y + hero_h - 38.;
-        let start_w = ((arena_w - 40.) * 0.48).max(115.);
-        let done_w = ((arena_w - 40.) * 0.29).max(62.);
-        let edit_w = (arena_w - 40. - start_w - done_w).max(46.);
+        let btn_y = hero_y + hero_h - 48.;
+        let start_w = ((arena_w - 52.) * 0.48).max(150.);
+        let done_w = ((arena_w - 52.) * 0.29).max(84.);
+        let edit_w = (arena_w - 52. - start_w - done_w).max(66.);
         s.button(
-            mx + 14.,
+            mx + 18.,
             btn_y,
             start_w,
-            26.,
+            34.,
             &format!("▶ Enter Lock-In ({budget}m)"),
             StartLock,
             true,
         );
         s.button(
-            mx + 14. + start_w + 6.,
+            mx + 18. + start_w + 8.,
             btn_y,
             done_w,
-            26.,
+            34.,
             "✓ Done",
             ToggleTodayDone(h_idx),
             false,
         );
         s.button(
-            mx + 14. + start_w + done_w + 12.,
+            mx + 18. + start_w + done_w + 16.,
             btn_y,
             edit_w,
-            26.,
+            34.,
             "Edit",
             Edit(h_idx),
             false,
         );
     } else {
         s.label_bold(
-            mx + 14.,
-            hero_y + 32.,
-            arena_w - 28.,
-            15.,
+            mx + 18.,
+            hero_y + 42.,
+            arena_w - 36.,
+            20.,
             theme::TEXT_PRIMARY,
             "Everything urgent is clear",
         );
         s.wrapped(
-            mx + 14.,
-            hero_y + 56.,
-            arena_w - 28.,
-            34.,
-            9.8,
+            mx + 18.,
+            hero_y + 76.,
+            arena_w - 36.,
+            46.,
+            13.,
             theme::TEXT_SECONDARY,
             "Capture a session above or launch an untethered deep focus sprint.",
         );
-        let btn_y = hero_y + hero_h - 38.;
+        let btn_y = hero_y + hero_h - 50.;
         s.button(
-            mx + 14.,
+            mx + 18.,
             btn_y,
-            134.,
-            26.,
+            182.,
+            36.,
             &format!("▶ Start {budget}m Focus"),
             StartLock,
             true,
         );
-        s.button(mx + 156., btn_y, 96., 26., "+ Schedule", Add, false);
+        s.button(mx + 210., btn_y, 130., 36., "+ Schedule", Add, false);
     }
 
-    // 3. 7-Day Execution Trajectory Curve Card (~0.75x)
+    // 3. 7-Day Execution Trajectory Curve Card
     let traj_y = hero_y + hero_h + gap;
-    let traj_h = (my + mh - traj_y).max(140.);
+    let traj_h = (my + mh - traj_y).max(185.);
     s.card(
         mx,
         traj_y,
         arena_w,
         traj_h,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -1053,46 +1060,46 @@ pub fn build_command(
         .map(|d| (d.score * 100.).round() as i32)
         .unwrap_or(0);
     s.mono_label(
-        mx + 14.,
-        traj_y + 11.,
+        mx + 18.,
+        traj_y + 15.,
         arena_w * 0.68,
-        8.,
+        10.5,
         theme::TEXT_DIM,
         "7-DAY EXECUTION TRAJECTORY",
     );
     s.mono_right(
-        mx + 14.,
-        traj_y + 11.,
-        arena_w - 28.,
-        8.,
+        mx + 18.,
+        traj_y + 15.,
+        arena_w - 36.,
+        10.5,
         theme::SKY,
         format!("TODAY {today_pct}%"),
     );
 
-    let graph_y = traj_y + 26.;
-    let graph_h = (traj_h - 70.).max(64.);
+    let graph_y = traj_y + 38.;
+    let graph_h = (traj_h - 94.).max(76.);
     let scores: Vec<f32> = curve_pts.iter().map(|d| d.score).collect();
     let labels: Vec<String> = curve_pts.iter().map(|d| d.label.clone()).collect();
     s.curves.push(TrajectoryScene {
-        x: mx + 10.,
+        x: mx + 14.,
         y: graph_y,
-        w: arena_w - 20.,
+        w: arena_w - 28.,
         h: graph_h,
         scores,
         labels: labels.clone(),
     });
 
     let n_lbl = labels.len().max(1);
-    let lbl_w = (arena_w - 32.) / (n_lbl - 1).max(1) as f32;
+    let lbl_w = (arena_w - 44.) / (n_lbl - 1).max(1) as f32;
     for (li, lbl) in labels.iter().enumerate() {
-        let lx = mx + 16. + li as f32 * lbl_w - 8.;
+        let lx = mx + 22. + li as f32 * lbl_w - 10.;
         let is_today = li + 1 == n_lbl;
         s.mono_center(
             lx,
-            graph_y + graph_h - 14.,
+            graph_y + graph_h - 16.,
+            20.,
             16.,
-            12.,
-            7.8,
+            10.5,
             if is_today {
                 theme::AMBER_CREAM
             } else {
@@ -1104,23 +1111,23 @@ pub fn build_command(
 
     let insight = cockpit_insight(study, now);
     s.wrapped(
-        mx + 14.,
-        traj_y + traj_h - 35.,
-        arena_w - 28.,
-        28.,
-        9.2,
+        mx + 18.,
+        traj_y + traj_h - 46.,
+        arena_w - 36.,
+        36.,
+        12.5,
         theme::AMBER_CREAM,
         insight,
     );
 
-    // 4. Right Runway: Upcoming Today + S2 Attendance Watch (~0.75x)
-    let up_h = (mh * 0.45).clamp(165., 260.);
+    // 4. Right Runway: Upcoming Today + S2 Attendance Watch
+    let up_h = (mh * 0.46).clamp(210., 360.);
     s.card(
         runway_x,
         my,
         runway_w,
         up_h,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -1128,19 +1135,19 @@ pub fn build_command(
         Idle,
     );
     s.mono_label(
-        runway_x + 12.,
-        my + 11.,
-        runway_w - 70.,
-        8.,
+        runway_x + 16.,
+        my + 15.,
+        runway_w - 94.,
+        10.5,
         theme::TEXT_DIM,
         "UPCOMING TODAY",
     );
     s.card(
-        runway_x + runway_w - 60.,
-        my + 8.,
-        48.,
-        17.,
-        8.5,
+        runway_x + runway_w - 80.,
+        my + 11.,
+        64.,
+        24.,
+        12.,
         theme::SURFACE_ALT,
         0.85,
         theme::BORDER,
@@ -1148,11 +1155,11 @@ pub fn build_command(
         Tab(1),
     );
     s.mono_center(
-        runway_x + runway_w - 60.,
-        my + 8.,
-        48.,
-        17.,
-        7.8,
+        runway_x + runway_w - 80.,
+        my + 11.,
+        64.,
+        24.,
+        10.5,
         theme::SKY,
         "Timeline",
     );
@@ -1169,29 +1176,29 @@ pub fn build_command(
         }
     }
 
-    let mut uy = my + 31.;
+    let mut uy = my + 44.;
     if list_indices.is_empty() {
         s.wrapped(
-            runway_x + 12.,
-            uy + 8.,
-            runway_w - 24.,
-            36.,
-            9.5,
+            runway_x + 16.,
+            uy + 10.,
+            runway_w - 32.,
+            48.,
+            13.,
             theme::TEXT_DIM,
             "No pending blocks yet. Capture a task or open Day Timeline.",
         );
     } else {
         for idx in list_indices {
-            if uy + 33. > my + up_h - 8. {
+            if uy + 44. > my + up_h - 12. {
                 break;
             }
             let e = &study.agenda.entries[idx];
             s.card(
-                runway_x + 10.,
+                runway_x + 14.,
                 uy,
-                runway_w - 20.,
-                31.,
-                8.,
+                runway_w - 28.,
+                42.,
+                10.,
                 theme::SURFACE,
                 if e.done { 0.45 } else { 0.84 },
                 if !e.done
@@ -1208,10 +1215,10 @@ pub fn build_command(
                 Edit(idx),
             );
             s.label(
-                runway_x + 17.,
-                uy + 4.,
-                runway_w - 56.,
-                9.4,
+                runway_x + 24.,
+                uy + 5.,
+                runway_w - 76.,
+                12.5,
                 if e.done {
                     theme::TEXT_DIM
                 } else {
@@ -1233,19 +1240,19 @@ pub fn build_command(
                 }
             );
             s.mono_label(
-                runway_x + 17.,
-                uy + 17.,
-                runway_w - 56.,
-                7.6,
+                runway_x + 24.,
+                uy + 22.,
+                runway_w - 76.,
+                10.,
                 theme::TEXT_DIM,
                 sub,
             );
             s.card(
-                runway_x + runway_w - 34.,
-                uy + 6.,
-                19.,
-                19.,
-                9.5,
+                runway_x + runway_w - 46.,
+                uy + 9.,
+                24.,
+                24.,
+                12.,
                 if e.done {
                     theme::SKY_BRIGHT
                 } else {
@@ -1257,11 +1264,11 @@ pub fn build_command(
                 ToggleTodayDone(idx),
             );
             s.bold_center(
-                runway_x + runway_w - 34.,
-                uy + 6.,
-                19.,
-                19.,
-                9.,
+                runway_x + runway_w - 46.,
+                uy + 9.,
+                24.,
+                24.,
+                11.5,
                 if e.done {
                     theme::BG
                 } else {
@@ -1269,19 +1276,19 @@ pub fn build_command(
                 },
                 if e.done { "✓" } else { "" },
             );
-            uy += 35.;
+            uy += 48.;
         }
     }
 
-    // 5. Right Runway Bottom: S2 Attendance Watch (~0.75x compact rows)
+    // 5. Right Runway Bottom: S2 Attendance Watch
     let s2_y = my + up_h + gap;
-    let s2_h = (my + mh - s2_y).max(150.);
+    let s2_h = (my + mh - s2_y).max(200.);
     s.card(
         runway_x,
         s2_y,
         runway_w,
         s2_h,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -1289,19 +1296,19 @@ pub fn build_command(
         Idle,
     );
     s.mono_label(
-        runway_x + 12.,
-        s2_y + 11.,
-        runway_w - 66.,
-        8.,
+        runway_x + 16.,
+        s2_y + 15.,
+        runway_w - 88.,
+        10.5,
         theme::TEXT_DIM,
         "S2 ATTENDANCE WATCH",
     );
     s.card(
-        runway_x + runway_w - 56.,
-        s2_y + 8.,
-        44.,
-        17.,
-        8.5,
+        runway_x + runway_w - 74.,
+        s2_y + 11.,
+        58.,
+        24.,
+        12.,
         theme::SURFACE_ALT,
         0.85,
         theme::BORDER,
@@ -1309,11 +1316,11 @@ pub fn build_command(
         Tab(2),
     );
     s.mono_center(
-        runway_x + runway_w - 56.,
-        s2_y + 8.,
-        44.,
-        17.,
-        7.8,
+        runway_x + runway_w - 74.,
+        s2_y + 11.,
+        58.,
+        24.,
+        10.5,
         theme::SKY,
         "All S2",
     );
@@ -1333,18 +1340,18 @@ pub fn build_command(
         .collect();
     ranked_s2.sort_by_key(|r| (r.0, r.1));
 
-    let mut sy = s2_y + 32.;
+    let mut sy = s2_y + 44.;
     for (_, idx, st) in ranked_s2 {
-        if sy + 30. > s2_y + s2_h - 8. {
+        if sy + 41. > s2_y + s2_h - 10. {
             break;
         }
         let c = &COURSES[idx];
         s.card(
-            runway_x + 10.,
+            runway_x + 14.,
             sy,
-            runway_w - 20.,
-            29.,
-            7.5,
+            runway_w - 28.,
+            39.,
+            10.,
             theme::SURFACE,
             0.78,
             theme::BORDER,
@@ -1352,12 +1359,12 @@ pub fn build_command(
             SelectCourse(idx),
         );
         s.label(
-            runway_x + 17.,
-            sy + 4.,
-            runway_w - 86.,
-            9.,
+            runway_x + 24.,
+            sy + 6.,
+            runway_w - 114.,
+            12.,
             theme::TEXT_PRIMARY,
-            short_name(c.1, 24),
+            short_name(c.1, 26),
         );
 
         let (pct_str, bar_color, ratio) = match st {
@@ -1379,23 +1386,23 @@ pub fn build_command(
             None => ("No log".to_string(), theme::TEXT_DIM, 0.),
         };
         s.mono_right(
-            runway_x + 17.,
-            sy + 5.,
-            runway_w - 34.,
-            8.,
+            runway_x + 24.,
+            sy + 7.,
+            runway_w - 48.,
+            10.5,
             bar_color,
             pct_str,
         );
         s.bars.push(BarScene {
-            x: runway_x + 17.,
-            y: sy + 20.,
-            w: runway_w - 34.,
-            h: 3.5,
+            x: runway_x + 24.,
+            y: sy + 27.,
+            w: runway_w - 48.,
+            h: 4.5,
             ratio,
             color: bar_color,
             track_color: theme::BORDER,
         });
-        sy += 33.;
+        sy += 45.;
     }
 }
 
@@ -1407,20 +1414,20 @@ pub fn build_academics(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 10.;
-    let list_w = (mw * 0.36).clamp(180., 280.);
+    let gap = 14.;
+    let list_w = (mw * 0.35).clamp(240., 460.);
     let detail_x = mx + list_w + gap;
-    let detail_w = (mw - list_w - gap).max(240.);
+    let detail_w = (mw - list_w - gap).max(320.);
 
     s.lane = 1;
 
-    // Left panel: All 8 S2 subjects (25% scaled)
+    // Left panel: All 8 S2 subjects
     s.card(
         mx,
         my,
         list_w,
         mh,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -1428,25 +1435,25 @@ pub fn build_academics(
         Idle,
     );
     s.mono_label(
-        mx + 12.,
-        my + 11.,
-        list_w - 24.,
-        8.,
+        mx + 16.,
+        my + 15.,
+        list_w - 32.,
+        10.5,
         theme::TEXT_DIM,
         "AISAT · CSE 2026 / S2",
     );
 
-    let mut cy = my + 29.;
-    let row_h = ((mh - 39.) / 8. - 4.5).clamp(32., 48.);
+    let mut cy = my + 39.;
+    let row_h = ((mh - 50.) / 8. - 6.).clamp(40., 70.);
     for (idx, course) in COURSES.iter().enumerate() {
         let selected = cal.s2_selected == idx;
         let st = attendance_stats(&study.agenda.entries, idx);
         s.card(
-            mx + 9.,
+            mx + 12.,
             cy,
-            list_w - 18.,
+            list_w - 24.,
             row_h,
-            9.,
+            11.,
             if selected {
                 theme::SKY_DEEP
             } else {
@@ -1462,18 +1469,18 @@ pub fn build_academics(
             SelectCourse(idx),
         );
         s.label_bold(
-            mx + 16.,
-            cy + 5.,
-            list_w - 72.,
-            9.5,
+            mx + 22.,
+            cy + (row_h * 0.14).max(6.),
+            list_w - 92.,
+            12.5,
             theme::TEXT_PRIMARY,
-            short_name(course.1, 24),
+            short_name(course.1, 26),
         );
         s.mono_label(
-            mx + 16.,
-            cy + 18.,
-            list_w - 72.,
-            7.6,
+            mx + 22.,
+            cy + (row_h * 0.52).max(22.),
+            list_w - 92.,
+            10.,
             theme::TEXT_DIM,
             format!("{} · {}cr", course.0, course.2.max(1)),
         );
@@ -1490,8 +1497,8 @@ pub fn build_academics(
             ),
             None => ("—".to_string(), theme::TEXT_DIM),
         };
-        s.mono_right(mx + 16., cy + 9., list_w - 32., 9., col, badge);
-        cy += row_h + 4.5;
+        s.mono_right(mx + 22., cy + (row_h * 0.28).max(11.), list_w - 44., 12., col, badge);
+        cy += row_h + 6.;
     }
 
     // Right panel: Selected Course Detail
@@ -1508,7 +1515,7 @@ pub fn build_academics(
         my,
         detail_w,
         mh,
-        13.5,
+        16.,
         theme::HERO_CARD,
         0.92,
         theme::SKY,
@@ -1517,40 +1524,40 @@ pub fn build_academics(
     );
 
     s.mono_label(
-        detail_x + 15.,
-        my + 12.,
-        detail_w - 30.,
-        8.2,
+        detail_x + 20.,
+        my + 16.,
+        detail_w - 40.,
+        11.,
         theme::SKY,
         format!("{}  ·  {} CREDITS  ·  CIA / {}", course.0, course.2.max(1), course.3),
     );
     s.wrapped(
-        detail_x + 15.,
-        my + 29.,
-        detail_w - 30.,
-        38.,
-        14.5,
+        detail_x + 20.,
+        my + 38.,
+        detail_w - 40.,
+        50.,
+        19.5,
         theme::TEXT_PRIMARY,
         course.1,
     );
     if !v[0].is_empty() {
         s.mono_label(
-            detail_x + 15.,
-            my + 70.,
-            detail_w - 30.,
-            8.2,
+            detail_x + 20.,
+            my + 92.,
+            detail_w - 40.,
+            11.,
             theme::AMBER_CREAM,
             format!("FACULTY: {}", v[0]),
         );
     }
 
-    let att_y = my + 90.;
+    let att_y = my + 120.;
     s.card(
-        detail_x + 15.,
+        detail_x + 20.,
         att_y,
-        detail_w - 30.,
-        104.,
-        10.5,
+        detail_w - 40.,
+        138.,
+        13.,
         theme::SURFACE,
         0.88,
         theme::BORDER,
@@ -1558,10 +1565,10 @@ pub fn build_academics(
         Idle,
     );
     s.mono_label(
-        detail_x + 25.,
-        att_y + 9.,
-        detail_w - 50.,
-        8.,
+        detail_x + 34.,
+        att_y + 13.,
+        detail_w - 68.,
+        10.5,
         theme::TEXT_DIM,
         "ATTENDANCE STATUS (75% THRESHOLD)",
     );
@@ -1594,52 +1601,52 @@ pub fn build_academics(
         }
         None => ("—".to_string(), status, 0., theme::TEXT_SECONDARY),
     };
-    s.mono_label(detail_x + 25., att_y + 24., 120., 19., bar_col, pct_big);
+    s.mono_label(detail_x + 34., att_y + 33., 150., 25., bar_col, pct_big);
     s.mono_label(
-        detail_x + 25.,
-        att_y + 50.,
-        detail_w - 50.,
-        8.6,
+        detail_x + 34.,
+        att_y + 66.,
+        detail_w - 68.,
+        11.5,
         theme::TEXT_SECONDARY,
         counts_line,
     );
     s.bars.push(BarScene {
-        x: detail_x + 25.,
-        y: att_y + 66.,
-        w: detail_w - 50.,
-        h: 5.2,
+        x: detail_x + 34.,
+        y: att_y + 88.,
+        w: detail_w - 68.,
+        h: 7.,
         ratio,
         color: bar_col,
         track_color: theme::BORDER,
     });
 
-    let btn_w = ((detail_w - 60.) / 2.).max(78.);
+    let btn_w = ((detail_w - 80.) / 2.).max(105.);
     s.button(
-        detail_x + 25.,
-        att_y + 76.,
+        detail_x + 34.,
+        att_y + 101.,
         btn_w,
-        21.,
+        29.,
         "+1 Attended",
         AttendDelta(idx, 1, 1),
         true,
     );
     s.button(
-        detail_x + 35. + btn_w,
-        att_y + 76.,
+        detail_x + 46. + btn_w,
+        att_y + 101.,
         btn_w,
-        21.,
+        29.,
         "+1 Missed",
         AttendDelta(idx, 0, 1),
         false,
     );
 
-    let marks_y = att_y + 114.;
+    let marks_y = att_y + 152.;
     s.card(
-        detail_x + 15.,
+        detail_x + 20.,
         marks_y,
-        detail_w - 30.,
-        82.,
-        10.5,
+        detail_w - 40.,
+        108.,
+        13.,
         theme::SURFACE,
         0.88,
         theme::BORDER,
@@ -1647,10 +1654,10 @@ pub fn build_academics(
         Idle,
     );
     s.mono_label(
-        detail_x + 25.,
-        marks_y + 9.,
-        detail_w - 50.,
-        8.,
+        detail_x + 34.,
+        marks_y + 13.,
+        detail_w - 68.,
+        10.5,
         theme::TEXT_DIM,
         "MARKS & PROJECTED GRADE",
     );
@@ -1658,10 +1665,10 @@ pub fn build_academics(
     let ese_txt = if v[5].is_empty() { "—" } else { &v[5] };
     let gp_txt = gp.map_or("—".to_string(), |g| format!("{g:.1}"));
     s.mono_label(
-        detail_x + 25.,
-        marks_y + 28.,
-        detail_w - 50.,
-        11.,
+        detail_x + 34.,
+        marks_y + 38.,
+        detail_w - 68.,
+        14.5,
         theme::AMBER_CREAM,
         format!(
             "CIA {cia_txt}/{}   ·   ESE {ese_txt}/{}   ·   GP {gp_txt}",
@@ -1670,30 +1677,30 @@ pub fn build_academics(
         ),
     );
     s.mono_label(
-        detail_x + 25.,
-        marks_y + 51.,
-        detail_w - 50.,
-        9.,
+        detail_x + 34.,
+        marks_y + 68.,
+        detail_w - 68.,
+        12.,
         theme::SKY,
         sgpa_str,
     );
 
-    let act_y = marks_y + 92.;
-    let half_w = (detail_w - 38.) * 0.5;
+    let act_y = marks_y + 124.;
+    let half_w = (detail_w - 50.) * 0.5;
     s.button(
-        detail_x + 15.,
+        detail_x + 20.,
         act_y,
         half_w,
-        27.,
+        36.,
         "Edit Hours & Marks",
         CoursePage(idx),
         false,
     );
     s.button(
-        detail_x + 23. + half_w,
+        detail_x + 30. + half_w,
         act_y,
         half_w,
-        27.,
+        36.,
         "Open Course PDFs",
         CourseFiles(idx),
         false,
@@ -1701,10 +1708,10 @@ pub fn build_academics(
 
     if !cal.note.is_empty() {
         s.mono_label(
-            detail_x + 15.,
-            my + mh - 22.,
-            detail_w - 30.,
-            8.5,
+            detail_x + 20.,
+            my + mh - 30.,
+            detail_w - 40.,
+            11.,
             theme::AMBER_CREAM,
             &cal.note,
         );
@@ -1720,10 +1727,10 @@ pub fn build_briefing(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 10.;
-    let left_w = (mw * 0.62).clamp(280., 580.);
+    let gap = 14.;
+    let left_w = (mw * 0.58).clamp(360., 920.);
     let right_x = mx + left_w + gap;
-    let right_w = (mw - left_w - gap).max(190.);
+    let right_w = (mw - left_w - gap).max(260.);
 
     s.lane = 1;
 
@@ -1733,36 +1740,43 @@ pub fn build_briefing(
         my,
         left_w,
         mh,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
         0.10,
         Idle,
     );
-    s.mono_label(mx + 14., my + 12., left_w - 28., 8., theme::AMBER, "DAILY BRIEFING");
+    s.mono_label(
+        mx + 18.,
+        my + 16.,
+        left_w - 36.,
+        10.5,
+        theme::AMBER,
+        "DAILY BRIEFING",
+    );
     s.label_bold(
-        mx + 14.,
-        my + 27.,
-        left_w - 28.,
-        15.,
+        mx + 18.,
+        my + 36.,
+        left_w - 36.,
+        20.,
         theme::TEXT_PRIMARY,
         now.format("%A, %B %d").to_string(),
     );
 
     let sections = briefing_sections(study, now, study.effective_focus_minutes());
-    let mut by = my + 56.;
+    let mut by = my + 76.;
     for sec in sections {
-        let card_h = (28. + sec.lines.len() as f32 * 16.5).min(130.);
-        if by + card_h > my + mh - 10. {
+        let card_h = (38. + sec.lines.len() as f32 * 22.).min(168.);
+        if by + card_h > my + mh - 14. {
             break;
         }
         s.card(
-            mx + 12.,
+            mx + 16.,
             by,
-            left_w - 24.,
+            left_w - 32.,
             card_h,
-            10.5,
+            13.,
             if sec.accent {
                 theme::HERO_CARD
             } else {
@@ -1778,10 +1792,10 @@ pub fn build_briefing(
             Idle,
         );
         s.mono_label(
-            mx + 22.,
-            by + 8.,
-            left_w - 44.,
-            7.8,
+            mx + 28.,
+            by + 11.,
+            left_w - 56.,
+            10.5,
             if sec.accent {
                 theme::SKY
             } else {
@@ -1789,22 +1803,22 @@ pub fn build_briefing(
             },
             sec.heading,
         );
-        let mut ly = by + 22.;
+        let mut ly = by + 31.;
         for line in sec.lines {
-            if ly + 15. > by + card_h - 3. {
+            if ly + 20. > by + card_h - 4. {
                 break;
             }
             s.label(
-                mx + 22.,
+                mx + 28.,
                 ly,
-                left_w - 44.,
-                9.2,
+                left_w - 56.,
+                13.,
                 theme::TEXT_PRIMARY,
-                short_name(&line, 64),
+                short_name(&line, 74),
             );
-            ly += 16.;
+            ly += 22.;
         }
-        by += card_h + 8.;
+        by += card_h + 10.;
     }
 
     // Right: Snapshot & Quick Sync Control
@@ -1813,7 +1827,7 @@ pub fn build_briefing(
         my,
         right_w,
         mh,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -1821,18 +1835,18 @@ pub fn build_briefing(
         Idle,
     );
     s.mono_label(
-        right_x + 14.,
-        my + 12.,
-        right_w - 28.,
-        8.,
+        right_x + 18.,
+        my + 16.,
+        right_w - 36.,
+        10.5,
         theme::TEXT_DIM,
         "SYNC OVERVIEW",
     );
     s.mono_label(
-        right_x + 14.,
-        my + 30.,
-        right_w - 28.,
-        8.8,
+        right_x + 18.,
+        my + 41.,
+        right_w - 36.,
+        12.,
         if study.online {
             theme::SKY
         } else {
@@ -1841,10 +1855,10 @@ pub fn build_briefing(
         link::status(),
     );
     s.label(
-        right_x + 14.,
-        my + 48.,
-        right_w - 28.,
-        9.2,
+        right_x + 18.,
+        my + 64.,
+        right_w - 36.,
+        12.5,
         theme::TEXT_SECONDARY,
         if study.phone.is_empty() {
             "Pair once from Android -> Devices".to_string()
@@ -1854,10 +1868,10 @@ pub fn build_briefing(
     );
 
     s.button(
-        right_x + 14.,
-        my + 74.,
-        right_w - 28.,
-        27.,
+        right_x + 18.,
+        my + 100.,
+        right_w - 36.,
+        36.,
         if study.online {
             "Turn off Tailscale sync"
         } else {
@@ -1868,10 +1882,10 @@ pub fn build_briefing(
     );
 
     s.button(
-        right_x + 14.,
-        my + 110.,
-        right_w - 28.,
-        27.,
+        right_x + 18.,
+        my + 148.,
+        right_w - 36.,
+        36.,
         "Open Full Settings",
         Tab(4),
         false,
@@ -1879,11 +1893,11 @@ pub fn build_briefing(
 
     let budget = study.effective_focus_minutes();
     s.card(
-        right_x + 14.,
-        my + 150.,
-        right_w - 28.,
-        76.,
-        10.5,
+        right_x + 18.,
+        my + 202.,
+        right_w - 36.,
+        102.,
+        13.,
         theme::SURFACE,
         0.82,
         theme::BORDER,
@@ -1891,26 +1905,26 @@ pub fn build_briefing(
         Idle,
     );
     s.mono_label(
-        right_x + 24.,
-        my + 158.,
-        right_w - 48.,
-        7.8,
+        right_x + 32.,
+        my + 214.,
+        right_w - 64.,
+        10.5,
         theme::TEXT_DIM,
         "FOCUS ENGINE",
     );
     s.label_bold(
-        right_x + 24.,
-        my + 174.,
-        right_w - 48.,
-        11.,
+        right_x + 32.,
+        my + 236.,
+        right_w - 64.,
+        14.5,
         theme::AMBER_CREAM,
         format!("{budget}m Default Sprint"),
     );
     s.mono_label(
-        right_x + 24.,
-        my + 196.,
-        right_w - 48.,
-        8.,
+        right_x + 32.,
+        my + 266.,
+        right_w - 64.,
+        11.,
         theme::TEXT_SECONDARY,
         format!(
             "Silk waves: {}",
@@ -1920,10 +1934,10 @@ pub fn build_briefing(
 
     if !cal.note.is_empty() {
         s.mono_label(
-            right_x + 14.,
-            my + mh - 24.,
-            right_w - 28.,
-            8.5,
+            right_x + 18.,
+            my + mh - 30.,
+            right_w - 36.,
+            11.,
             theme::AMBER_CREAM,
             &cal.note,
         );
@@ -1938,10 +1952,10 @@ pub fn build_settings(
 ) {
     use Action::*;
     let (mx, my, mw, mh) = bounds;
-    let gap = 10.;
-    let left_w = (mw * 0.49).clamp(240., 480.);
+    let gap = 14.;
+    let left_w = (mw * 0.48).clamp(340., 840.);
     let right_x = mx + left_w + gap;
-    let right_w = (mw - left_w - gap).max(240.);
+    let right_w = (mw - left_w - gap).max(340.);
 
     s.lane = 1;
 
@@ -1951,7 +1965,7 @@ pub fn build_settings(
         my,
         left_w,
         mh,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -1959,51 +1973,51 @@ pub fn build_settings(
         Idle,
     );
     s.mono_label(
-        mx + 14.,
-        my + 12.,
-        left_w - 28.,
-        8.,
+        mx + 18.,
+        my + 16.,
+        left_w - 36.,
+        10.5,
         theme::AMBER,
         "PREFERENCES & WORKSPACE",
     );
     s.label_bold(
-        mx + 14.,
-        my + 28.,
-        left_w - 28.,
-        15.,
+        mx + 18.,
+        my + 36.,
+        left_w - 36.,
+        20.,
         theme::TEXT_PRIMARY,
         "Desktop Settings",
     );
 
     s.mono_label(
-        mx + 14.,
-        my + 60.,
-        left_w - 28.,
-        8.,
+        mx + 18.,
+        my + 78.,
+        left_w - 36.,
+        10.5,
         theme::TEXT_DIM,
         "DEFAULT LOCK-IN DURATION",
     );
     let budget = study.effective_focus_minutes();
-    let chip_w = ((left_w - 46.) / 4.).clamp(40., 80.);
+    let chip_w = ((left_w - 60.) / 4.).clamp(56., 116.);
     for (ci, mins) in [15u16, 25, 45, 60].into_iter().enumerate() {
-        let cx = mx + 14. + ci as f32 * (chip_w + 6.);
+        let cx = mx + 18. + ci as f32 * (chip_w + 8.);
         let on = budget == mins;
-        s.button(cx, my + 76., chip_w, 24., &format!("{mins}m"), Budget(mins), on);
+        s.button(cx, my + 98., chip_w, 34., &format!("{mins}m"), Budget(mins), on);
     }
 
     s.mono_label(
-        mx + 14.,
-        my + 114.,
-        left_w - 28.,
-        8.,
+        mx + 18.,
+        my + 148.,
+        left_w - 36.,
+        10.5,
         theme::TEXT_DIM,
         "GLASS MOTION & MATERIALS",
     );
     s.button(
-        mx + 14.,
-        my + 130.,
-        left_w - 28.,
-        26.,
+        mx + 18.,
+        my + 168.,
+        left_w - 36.,
+        36.,
         if study.motion {
             "Silk Waves & Glass Animation · On"
         } else {
@@ -2013,24 +2027,24 @@ pub fn build_settings(
         study.motion,
     );
     s.button(
-        mx + 14.,
-        my + 164.,
-        left_w - 28.,
-        26.,
+        mx + 18.,
+        my + 214.,
+        left_w - 36.,
+        36.,
         "Open Documents\\Phoenix PDF Folder",
         OpenPdfRoot,
         false,
     );
 
     // Keyboard shortcuts card
-    let kb_y = my + 206.;
-    let kb_h = (mh - 266.).clamp(82., 130.);
+    let kb_y = my + 266.;
+    let kb_h = (mh - 316.).clamp(142., 210.);
     s.card(
-        mx + 14.,
+        mx + 18.,
         kb_y,
-        left_w - 28.,
+        left_w - 36.,
         kb_h,
-        10.5,
+        13.,
         theme::SURFACE,
         0.84,
         theme::BORDER,
@@ -2038,10 +2052,10 @@ pub fn build_settings(
         Idle,
     );
     s.mono_label(
-        mx + 24.,
-        kb_y + 10.,
-        left_w - 48.,
-        7.8,
+        mx + 32.,
+        kb_y + 13.,
+        left_w - 64.,
+        10.5,
         theme::SKY,
         "KEYBOARD SHORTCUTS",
     );
@@ -2055,27 +2069,27 @@ pub fn build_settings(
     .into_iter()
     .enumerate()
     {
-        let ry = kb_y + 26. + li as f32 * 16.;
-        if ry + 14. > kb_y + kb_h - 4. {
+        let ry = kb_y + 36. + li as f32 * 23.;
+        if ry + 18. > kb_y + kb_h - 6. {
             break;
         }
         s.mono_label(
-            mx + 24.,
+            mx + 32.,
             ry,
-            left_w - 48.,
-            8.,
+            left_w - 64.,
+            11.,
             theme::TEXT_SECONDARY,
             row,
         );
     }
 
     s.mono_label(
-        mx + 14.,
-        my + mh - 24.,
-        left_w - 28.,
-        8.,
+        mx + 18.,
+        my + mh - 30.,
+        left_w - 36.,
+        10.5,
         theme::TEXT_DIM,
-        "Phoenix 0.6.2 · Win32 Direct2D · DPAPI Local Vault",
+        "Phoenix 0.6.3 · Win32 Direct2D · DPAPI Local Vault",
     );
 
     // Right panel: Tailscale Sync, Pair Code, Vault Backup/Restore
@@ -2084,7 +2098,7 @@ pub fn build_settings(
         my,
         right_w,
         mh,
-        13.5,
+        16.,
         theme::GLASS,
         0.90,
         theme::BORDER,
@@ -2092,19 +2106,19 @@ pub fn build_settings(
         Idle,
     );
     s.mono_label(
-        right_x + 14.,
-        my + 12.,
-        right_w - 28.,
-        8.,
+        right_x + 18.,
+        my + 16.,
+        right_w - 36.,
+        10.5,
         theme::SKY,
         "DEVICES & ENCRYPTED SYNC",
     );
 
     s.button(
-        right_x + 14.,
-        my + 34.,
-        right_w - 28.,
-        27.,
+        right_x + 18.,
+        my + 42.,
+        right_w - 36.,
+        36.,
         if study.online {
             "Turn off Tailscale sync"
         } else {
@@ -2115,18 +2129,18 @@ pub fn build_settings(
     );
 
     s.mono_label(
-        right_x + 14.,
-        my + 71.,
-        right_w - 28.,
-        8.8,
+        right_x + 18.,
+        my + 92.,
+        right_w - 36.,
+        12.,
         theme::SKY,
         link::status(),
     );
     s.label(
-        right_x + 14.,
-        my + 88.,
-        right_w - 28.,
-        9.2,
+        right_x + 18.,
+        my + 114.,
+        right_w - 36.,
+        12.5,
         theme::TEXT_SECONDARY,
         if study.phone.is_empty() {
             "Open Android → Devices once to pair".to_string()
@@ -2136,10 +2150,10 @@ pub fn build_settings(
     );
 
     s.button(
-        right_x + 14.,
-        my + 114.,
-        right_w - 28.,
-        26.,
+        right_x + 18.,
+        my + 146.,
+        right_w - 36.,
+        36.,
         if cal.reveal {
             "Hide pairing code"
         } else {
@@ -2149,16 +2163,16 @@ pub fn build_settings(
         false,
     );
 
-    let mut dy = my + 148.;
+    let mut dy = my + 194.;
     if cal.reveal {
         let first: String = study.code.chars().take(16).collect();
         let second: String = study.code.chars().skip(16).collect();
         s.card(
-            right_x + 14.,
+            right_x + 18.,
             dy,
-            right_w - 28.,
-            40.,
-            8.,
+            right_w - 36.,
+            56.,
+            10.,
             theme::SURFACE,
             0.92,
             theme::AMBER,
@@ -2166,42 +2180,42 @@ pub fn build_settings(
             Idle,
         );
         s.mono_label(
-            right_x + 22.,
-            dy + 7.,
-            right_w - 44.,
-            9.2,
+            right_x + 30.,
+            dy + 9.,
+            right_w - 60.,
+            12.5,
             theme::AMBER_CREAM,
             first,
         );
         s.mono_label(
-            right_x + 22.,
-            dy + 21.,
-            right_w - 44.,
-            9.2,
+            right_x + 30.,
+            dy + 30.,
+            right_w - 60.,
+            12.5,
             theme::AMBER_CREAM,
             second,
         );
-        dy += 48.;
+        dy += 68.;
     }
 
     s.button(
-        right_x + 14.,
+        right_x + 18.,
         dy,
-        right_w - 28.,
-        26.,
+        right_w - 36.,
+        36.,
         "Revoke & rotate code",
         Rotate,
         false,
     );
-    dy += 34.;
+    dy += 48.;
 
-    let half_w = (right_w - 34.) * 0.5;
-    s.button(right_x + 14., dy, half_w, 26., "Backup .phx", Export, false);
+    let half_w = (right_w - 46.) * 0.5;
+    s.button(right_x + 18., dy, half_w, 36., "Backup .phx", Export, false);
     s.button(
-        right_x + 20. + half_w,
+        right_x + 28. + half_w,
         dy,
         half_w,
-        26.,
+        36.,
         "Restore .phx",
         Import,
         false,
@@ -2209,10 +2223,10 @@ pub fn build_settings(
 
     if !cal.note.is_empty() {
         s.mono_label(
-            right_x + 14.,
-            my + mh - 24.,
-            right_w - 28.,
-            8.5,
+            right_x + 18.,
+            my + mh - 30.,
+            right_w - 36.,
+            11.,
             theme::AMBER_CREAM,
             &cal.note,
         );
