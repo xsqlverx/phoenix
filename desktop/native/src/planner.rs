@@ -83,6 +83,8 @@ pub enum Action {
     Cancel,
     Field(usize),
     Kind(usize),
+    TypeLabel,
+    Delete,
     Save,
     Settings,
     Enable,
@@ -499,13 +501,29 @@ const TYPE: [&str; 10] = [
     "predicted",
     "confirmed",
 ];
+pub fn visible_session(e: &Entry, entries: &[Entry]) -> bool {
+    e.kind != "academic"
+        && !(matches!(e.kind.as_str(), "class" | "predicted")
+            && entries
+                .iter()
+                .any(|h| h.kind == "holiday" && !h.done && h.date == e.date))
+}
+
+fn upcoming(entry: &Entry, selected: &str, today: &str, now: &str) -> bool {
+    // The selected day has its own timeline. Badges always count from today.
+    !entry.done
+        && entry.date.as_str() > selected
+        && (entry.date.as_str(), entry.time.as_str()) > (today, now)
+}
 
 struct Editor {
     original: Option<Entry>,
     values: [String; 6],
     course: Option<usize>,
     kind: usize,
-    focus: usize,
+    focus: Action,
+    initial: ([String; 6], usize),
+    title_error: bool,
     replace: bool,
     high: Option<u16>,
 }
@@ -524,7 +542,9 @@ impl Editor {
             ],
             course: None,
             kind: 0,
-            focus: 0,
+            focus: Action::Field(0),
+            initial: Default::default(),
+            title_error: false,
             replace: true,
             high: None,
         };
@@ -535,9 +555,14 @@ impl Editor {
             e.values[2] = item.time;
             e.values[4] = item.minutes.to_string();
         }
+        e.initial = (e.values.clone(), e.kind);
         e
     }
-
+    fn focus_on(&mut self, control: Action) {
+        self.focus = control;
+        self.replace = true;
+        self.high = None;
+    }
     fn apply(&self, day: NaiveDate, next: &mut Study) -> DataResult<()> {
         if let Some(i) = self.course {
             estimate(i, &self.values)?;
@@ -676,6 +701,10 @@ impl Default for Calendar {
 }
 
 impl Calendar {
+    // Only navigation changes this identity. Scroll, selection and edits stay in place.
+    pub fn panel(&self) -> (bool, Option<Option<usize>>) {
+        (self.settings, self.editor.as_ref().map(|editor| editor.course))
+    }
     pub fn editing(&self) -> bool {
         self.editor.is_some()
     }
@@ -734,7 +763,6 @@ impl Calendar {
             self.expanded = None;
         }
     }
-
     pub fn capture_character(&mut self, key: u16) {
         if key == 8 {
             self.capture_text.pop();
@@ -758,32 +786,57 @@ impl Calendar {
         }
     }
 
+    pub fn dirty(&self) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|e| e.values != e.initial.0 || e.kind != e.initial.1)
+    }
+
+    pub fn tab(&mut self, reverse: bool) {
+        let Some(ed) = self.editor.as_mut() else {
+            return;
+        };
+        let controls: Vec<_> = self
+            .scene
+            .tiles
+            .iter()
+            .map(|t| t.action)
+            .filter(|a| {
+                matches!(
+                    a,
+                    Action::Cancel
+                        | Action::Kind(_)
+                        | Action::TypeLabel
+                        | Action::Field(_)
+                        | Action::Subject(_)
+                        | Action::Save
+                        | Action::Delete
+                        | Action::CourseFiles(_)
+                        | Action::CoursePage(_)
+                )
+            })
+            .collect();
+        let n = controls.len();
+        if n == 0 {
+            return;
+        }
+        let i = controls.iter().position(|a| *a == ed.focus).unwrap_or(0);
+        ed.focus_on(controls[if reverse { (i + n - 1) % n } else { (i + 1) % n }]);
+    }
+
+    pub fn activate(&self, space: bool) -> Action {
+        match self.editor.as_ref().map(|e| e.focus) {
+            Some(Action::Field(_)) if !space => Action::Save,
+            Some(Action::Field(_)) | None => Action::Idle,
+            Some(a) => a,
+        }
+    }
     pub fn character(&mut self, key: u16) {
         if let Some(ed) = self.editor.as_mut() {
-            let f = ed.focus;
+            let Action::Field(f) = ed.focus else { return };
             let value = &mut ed.values[f];
-            if key == 9 {
-                ed.focus = if let Some(i) = ed.course {
-                    (f + 1) % if i == 6 { 5 } else { 6 }
-                } else if ed.kind == 0 {
-                    if f == 0 {
-                        2
-                    } else {
-                        0
-                    }
-                } else if ed.kind == 1 {
-                    match f {
-                        0 => 1,
-                        1 => 2,
-                        2 => 4,
-                        4 if ed.original.is_none() => 3,
-                        _ => 0,
-                    }
-                } else {
-                    (f + 1) % 3
-                };
-                ed.replace = true;
-                return;
+            if f == 0 && (key == 8 || key >= 32) {
+                ed.title_error = false;
             }
             if key == 1 {
                 ed.replace = true;
@@ -976,8 +1029,13 @@ impl Calendar {
                 self.refresh_pdfs();
                 self.nav_open = false;
             }
-            Date(day) | DateJump(day) => {
+            Date(day) => {
                 self.select(day);
+                self.nav_open = false;
+            }
+            DateJump(day) => {
+                self.select(day);
+                self.editor = None;
                 self.nav_open = false;
             }
             Week(i) => self.select(self.day + chrono::Duration::days(i as i64 * 7)),
@@ -1030,16 +1088,25 @@ impl Calendar {
             }
             Field(i) => {
                 if let Some(ed) = &mut self.editor {
-                    ed.focus = i;
-                    ed.replace = true;
+                    ed.focus_on(Field(i));
                 }
             }
-            Kind(i) => {
+            Kind(_) | TypeLabel => {
                 if let Some(ed) = &mut self.editor {
-                    ed.kind = i;
-                    ed.focus = 0;
-                    ed.replace = true;
+                    let backward = matches!(action, Kind(0));
+                    ed.kind = (ed.kind + if backward { TYPE.len()-1 } else { 1 }) % TYPE.len();
+                    ed.title_error = false;
+                    ed.focus_on(action);
                 }
+            }
+            Delete => {
+                let row = self.editor.as_ref().filter(|e| e.course.is_none())
+                    .and_then(|e| e.original.as_ref()).ok_or("Reopen this session.")?;
+                let mut next = study.clone();
+                next.remove_local(row)?;
+                next.save()?;
+                *study = next;
+                self.reset();
             }
             CourseFiles(i) => {
                 let dir = crate::materials::directory(COURSES[i].0)
@@ -1056,6 +1123,7 @@ impl Calendar {
                 ed.course = Some(i);
                 ed.original = record(&study.agenda.entries, i).cloned();
                 ed.values = fields(ed.original.as_ref());
+                ed.initial = (ed.values.clone(), ed.kind);
                 self.editor = Some(ed);
                 self.settings = false;
                 self.s2_selected = i;
@@ -1064,11 +1132,17 @@ impl Calendar {
                 if let Some(ed) = &mut self.editor {
                     if let Some(c) = COURSES.get(i) {
                         ed.values[1] = c.0.into();
+                        ed.focus_on(Subject(i));
                     }
                 }
             }
             Save => {
-                if let Some(ed) = &self.editor {
+                if let Some(ed) = &mut self.editor {
+                    if ed.course.is_none() && ed.kind != 1 && ed.values[0].trim().is_empty() {
+                        ed.title_error = true;
+                        ed.focus_on(Field(0));
+                        return Ok(());
+                    }
                     let mut next = study.clone();
                     ed.apply(self.day, &mut next)?;
                     next.save()?;
@@ -1127,7 +1201,7 @@ impl Calendar {
                     fs::File::open(path)
                         .and_then(|f| f.take(LIMIT as u64 + 1).read_to_end(&mut bytes))
                         .map_err(|_| "Cannot open file.")?;
-                    let n = study.agenda.merge(Agenda::open(&bytes, &study.code)?)?;
+                    let n = study.restore_backup(Agenda::open(&bytes, &study.code)?)?;
                     study.save()?;
                     return Ok(format!("Changes merged: {n}"));
                 }
@@ -1176,8 +1250,9 @@ impl Calendar {
         let side = end + gap;
         let sw = (mw - split_w - gap).max(190.);
 
-        let today = Local::now().date_naive();
-        let now = Local::now().format("%H:%M").to_string();
+        let clock = Local::now();
+        let today = clock.date_naive();
+        let now = clock.format("%H:%M").to_string();
         let items = &study.agenda.entries;
         let holidays: std::collections::HashSet<_> = items
             .iter()
@@ -1471,7 +1546,7 @@ impl Calendar {
             s.button(inner_right - 24., my + 9., 24., 22., "×", Cancel, false);
 
             let field = |s: &mut Scene, i: usize, x: f32, fy: f32, ww: f32, name: &str| {
-                let focused = ed.focus == i;
+                let focused = ed.focus == Field(i);
                 s.mono_label(
                     x,
                     fy,
@@ -1606,7 +1681,7 @@ impl Calendar {
                     inner_sw * 0.14,
                     24.,
                     "<",
-                    Kind((ed.kind + TYPE.len() - 1) % TYPE.len()),
+                    Kind(0),
                     false,
                 );
                 s.button(
@@ -1619,7 +1694,7 @@ impl Calendar {
                     } else {
                         TYPE[ed.kind]
                     },
-                    Kind((ed.kind + 1) % TYPE.len()),
+                    TypeLabel,
                     true,
                 );
                 s.button(
@@ -1628,12 +1703,31 @@ impl Calendar {
                     inner_sw * 0.14,
                     24.,
                     ">",
-                    Kind((ed.kind + 1) % TYPE.len()),
+                    Kind(1),
                     false,
                 );
 
-                field(s, 0, pad_side, my + 72., inner_sw, "SESSION TITLE");
-                let mut fy = my + 118.;
+                let title_label = match ed.kind {
+                    0 => "TASK TITLE",
+                    1 => "CLASS TITLE (blank uses Lecture)",
+                    _ => "SESSION TITLE",
+                };
+                field(s, 0, pad_side, my + 72., inner_sw, title_label);
+                if ed.title_error {
+                    s.label(
+                        pad_side,
+                        my + 112.,
+                        inner_sw,
+                        9.0,
+                        theme::CORAL,
+                        if ed.kind == 0 {
+                            "Enter a task title (1-80 characters)."
+                        } else {
+                            "Enter a session title."
+                        },
+                    );
+                }
+                let mut fy = my + if ed.title_error { 130. } else { 118. };
                 if ed.kind != 0 && TYPE[ed.kind] != "holiday" {
                     field(s, 1, pad_side, fy, inner_sw, "S2 SUBJECT");
                     let chip_y = fy + 42.;
@@ -1662,12 +1756,31 @@ impl Calendar {
                 s.button(
                     pad_side,
                     fy + 46.,
-                    inner_sw,
+                    if ed.original.is_some() {
+                        inner_sw * 0.49
+                    } else {
+                        inner_sw
+                    },
                     27.,
                     &format!("Save · {}", self.day.format("%e %b")),
                     Save,
                     true,
                 );
+                if ed.original.is_some() {
+                    s.button(
+                        pad_side + inner_sw * 0.51,
+                        fy + 46.,
+                        inner_sw * 0.49,
+                        27.,
+                        "Delete from PC",
+                        Delete,
+                        false,
+                    );
+                }
+            }
+            if let Some(t) = s.tiles.iter().find(|t| t.action == ed.focus) {
+                let (x, y, w, h) = (t.x, t.y, t.w, t.h);
+                s.rect(x + 3., y + h - 3., w - 6., 2.5, 1.25, 0xffffff, 1., Idle);
             }
         } else {
             let first = self.day.with_day(1).unwrap();
@@ -1740,7 +1853,6 @@ impl Calendar {
                     d.day().to_string(),
                 );
             }
-
             let cup_y = my + 196.;
             s.mono_label(
                 pad_side,
@@ -1753,9 +1865,10 @@ impl Calendar {
             s.button(inner_right - 66., cup_y, 66., 20., "+ Add", Add, true);
 
             let mut pos = cup_y + 28.;
+            let today_iso = today.to_string();
             for e in items
                 .iter()
-                .filter(|e| visible(e) && !e.done && e.date > self.day.to_string())
+                .filter(|e| visible_session(e, items) && upcoming(e, &date, &today_iso, &now))
                 .take(5)
             {
                 if pos + 32. > my + mh - 20. {
@@ -1781,10 +1894,14 @@ impl Calendar {
                         7.6,
                         theme::SKY,
                         format!(
-                            "{} · {} · {:+}d {}",
+                            "{} · {} · {} {}",
                             d.format("%a %e %b"),
                             e.time,
-                            (d - today).num_days(),
+                            if d == today {
+                                "Today".into()
+                            } else {
+                                format!("+{}d", (d - today).num_days())
+                            },
                             e.kind
                         ),
                     );
@@ -1811,5 +1928,113 @@ impl Calendar {
                 &self.note,
             );
         }
+    }
+}
+
+
+#[cfg(test)]
+mod planner_regressions {
+    use super::*;
+
+    #[test]
+    fn upcoming_skips_history_and_the_selected_timeline() {
+        let mut e = Entry::new("Task", "2026-12-20", "12:00").unwrap();
+        let show = |e: &Entry| upcoming(e, "2026-12-01", "2026-12-21", "12:00");
+        assert!(!show(&e));
+        e.date = "2026-12-21".into();
+        assert!(!show(&e));
+        e.time = "12:01".into();
+        assert!(show(&e));
+        e.date = "2026-12-22".into();
+        assert!(show(&e));
+        assert!(!upcoming(&e, "2026-12-22", "2026-12-21", "12:00"));
+        e.done = true;
+        assert!(!show(&e));
+    }
+
+    #[test]
+    fn task_tab_order_and_reverse_activation() {
+        use Action::*;
+        let mut c = Calendar::default();
+        let mut data = Study::default();
+        c.act(Add, &mut data).unwrap();
+        c.render_tab(1, 1100., 700., &data);
+        for expected in [Field(2), Save, Cancel, Kind(0), TypeLabel, Kind(1), Field(0)] {
+            c.tab(false);
+            assert!(c.editor.as_ref().unwrap().focus == expected);
+        }
+        assert!(!c.dirty());
+        c.tab(true);
+        assert!(c.activate(true) == Kind(1));
+        c.act(c.activate(false), &mut data).unwrap();
+        assert!(c.dirty());
+        c.render_tab(1, 1100., 700., &data);
+        assert!(c.scene.tiles.iter().any(|t| t.text.contains("Lecture")));
+        c.tab(false);
+        c.tab(false);
+        c.tab(false);
+        assert!(c.activate(true) == Subject(0));
+    }
+
+    #[test]
+    fn invalid_task_keeps_the_form_and_refocuses_title() {
+        let mut c = Calendar::default();
+        let mut data = Study::default();
+        c.act(Action::Add, &mut data).unwrap();
+        c.character(32);
+        assert!(c.dirty());
+        c.act(Action::Save, &mut data).unwrap();
+        assert!(data.agenda.entries.is_empty());
+        assert!(c.editor.as_ref().unwrap().focus == Action::Field(0));
+        c.render_tab(1, 1100., 700., &data);
+        assert!(c.scene.tiles.iter().any(|t| t.text.contains("task title")));
+        c.character(65);
+        assert!(!c.editor.as_ref().unwrap().title_error);
+    }
+
+    #[test]
+    fn visible_session_skips_academic_and_holiday_classes() {
+        let mut class_row = Entry::new("Lecture", "2026-12-03", "10:00").unwrap();
+        class_row.kind = "class".into();
+        class_row.subject = "A205MAT01".into();
+        let mut holiday = Entry::new("Off", "2026-12-03", "00:00").unwrap();
+        holiday.kind = "holiday".into();
+        holiday.subject = "Campus".into();
+        let mut record = class_row.clone();
+        record.kind = "academic".into();
+        let entries = vec![class_row.clone(), holiday.clone(), record.clone()];
+        assert!(!visible_session(&record, &entries));
+        assert!(!visible_session(&class_row, &entries));
+        assert!(visible_session(&holiday, &entries));
+        let done_holiday = vec![class_row.clone(), {
+            let mut h = holiday;
+            h.toggle();
+            h
+        }];
+        assert!(visible_session(&class_row, &done_holiday));
+    }
+
+    #[test]
+    fn removal_survives_reload_and_phone_sync_but_allows_backup_restore() {
+        let mut data = Study::default();
+        data.online = true;
+        data.phone = "paired".into();
+        let code = data.code.clone();
+        let entry = Entry::new("Sample", "2026-12-03", "10:00").unwrap();
+        data.agenda.entries.push(entry.clone());
+        let backup = data.agenda.clone();
+        let mut old = serde_json::to_value(&data).unwrap();
+        old.as_object_mut().unwrap().remove("removed_on_pc");
+        let mut data: Study = serde_json::from_value(old).unwrap();
+        let mut stale = entry.clone();
+        stale.toggle();
+        assert!(data.remove_local(&stale).is_err());
+        data.remove_local(&entry).unwrap();
+        let mut data: Study = serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
+        assert_eq!(data.merge_phone(backup.clone()).unwrap(), 0);
+        assert!(data.agenda.entries.is_empty());
+        assert!(data.online && data.phone == "paired" && data.code == code);
+        assert_eq!(data.restore_backup(backup).unwrap(), 1);
+        assert_eq!(data.agenda.entries, vec![entry]);
     }
 }

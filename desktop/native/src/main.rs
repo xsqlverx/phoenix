@@ -89,6 +89,21 @@ impl State {
     fn lens(&self, t: f32) -> f32 {
         self.active as f32 + (self.from - self.active as f32) * (1. - self.progress(t)).powi(3)
     }
+    unsafe fn navigate(&mut self, hwnd: HWND, tab: usize) {
+        let t = self.start.elapsed().as_secs_f32();
+        self.from = self.lens(t);
+        self.active = tab;
+        self.calendar.reset();
+        if matches!(tab, 0 | 2) {
+            self.calendar.refresh_pdfs();
+        }
+        self.relayout = true;
+        self.changed = t;
+        if self.motion {
+            SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
+            SetTimer(Some(hwnd), TIMER_SETTLE, 440, None);
+        }
+    }
 
     fn nav_progress(&self, t: f32) -> f32 {
         let target = if self.calendar.nav_open { 1. } else { 0. };
@@ -99,7 +114,6 @@ impl State {
         let eased = 1. - (1. - u).powi(3);
         (self.nav_from + (target - self.nav_from) * eased).clamp(0., 1.)
     }
-
     fn animation(&self) -> f32 {
         if self.motion {
             ((self.start.elapsed().as_secs_f32() - self.calendar.changed) / 0.28).clamp(0., 1.)
@@ -255,13 +269,78 @@ unsafe fn schedule(hwnd: HWND) {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
+// A modal dialog pumps window messages. Release the State borrow first.
+unsafe fn confirm_change(hwnd: HWND, deleting: bool) -> bool {
+    let mut prompt = false;
+    let mut blocked = false;
+    state(|s| {
+        blocked = s.modal;
+        if !blocked && (deleting || s.calendar.dirty()) {
+            prompt = true;
+            s.modal = true;
+        }
+    });
+    if !prompt {
+        return !blocked;
+    }
+    let message = if deleting {
+        w!("Delete this session from this PC and discard any edits? The phone copy will stay and will no longer sync to this PC.")
+    } else {
+        w!("Discard your unsaved changes? Choose No to keep editing.")
+    };
+    let answer = MessageBoxW(
+        Some(hwnd),
+        message,
+        w!("Phoenix"),
+        MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+    );
+    state(|s| s.modal = false);
+    answer == IDYES
+}
 
 unsafe fn interact(hwnd: HWND, action: Action) {
     if action == Action::Idle {
         return;
     }
     wake(hwnd);
+    if matches!(
+        action,
+        Action::Cancel
+            | Action::Add
+            | Action::Edit(_)
+            | Action::Settings
+            | Action::CoursePage(_)
+            | Action::Delete
+            | Action::FocusCapture
+            | Action::SelectCourse(_)
+            | Action::DateJump(_)
+    ) && !confirm_change(hwnd, action == Action::Delete)
+    {
+        return;
+    }
     if let Action::Tab(tab) = action {
+        let mut same = false;
+        state(|s| same = s.active == tab);
+        if same {
+            state(|s| {
+                if s.calendar.nav_open {
+                    let t = s.start.elapsed().as_secs_f32();
+                    s.nav_from = s.nav_progress(t);
+                    s.nav_changed = t;
+                    s.calendar.nav_open = false;
+                    s.relayout = true;
+                    if s.motion {
+                        SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
+                        SetTimer(Some(hwnd), TIMER_SETTLE, 340, None);
+                    }
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            });
+            return;
+        }
+        if !confirm_change(hwnd, false) {
+            return;
+        }
         state(|s| {
             if s.calendar.nav_open {
                 let t = s.start.elapsed().as_secs_f32();
@@ -301,6 +380,9 @@ unsafe fn interact(hwnd: HWND, action: Action) {
             if s.modal || (s.bench && !matches!(action, Action::ToggleNav | Action::CloseNav)) {
                 return;
             }
+            let before = s.calendar.panel();
+            let was_moving = s.motion;
+            let was_nav_open = s.calendar.nav_open;
             let now_t = s.start.elapsed().as_secs_f32();
             if matches!(action, Action::ToggleNav | Action::CloseNav) {
                 s.nav_from = s.nav_progress(now_t);
@@ -320,36 +402,63 @@ unsafe fn interact(hwnd: HWND, action: Action) {
                 s.nav_changed = now_t;
             }
 
-            if matches!(
-                action,
-                Action::Edit(_) | Action::Add | Action::CoursePage(_) | Action::DateJump(_)
-            ) && s.active != 1
+            let navigating = (s.active != 1
+                && matches!(
+                    action,
+                    Action::Edit(_) | Action::Add | Action::CoursePage(_) | Action::DateJump(_)
+                ))
+                || (s.active != 0 && matches!(action, Action::FocusCapture))
+                || (s.active != 2 && matches!(action, Action::SelectCourse(_)));
+
+            if s.active != 1
+                && matches!(
+                    action,
+                    Action::Edit(_) | Action::Add | Action::CoursePage(_) | Action::DateJump(_)
+                )
             {
-                s.from = s.lens(now_t);
-                s.changed = now_t;
-                s.active = 1;
-                s.calendar.reset();
-            } else if matches!(action, Action::FocusCapture) && s.active != 0 {
-                s.from = s.lens(now_t);
-                s.changed = now_t;
-                s.active = 0;
-            } else if matches!(action, Action::SelectCourse(_)) && s.active != 2 {
-                s.from = s.lens(now_t);
-                s.changed = now_t;
-                s.active = 2;
-                s.calendar.refresh_pdfs();
+                s.navigate(hwnd, 1);
+                s.calendar.select(chrono::Local::now().date_naive());
+                if let Action::Edit(i) = action {
+                    if let Some(day) = s.data.agenda.entries.get(i).and_then(|e| e.date.parse().ok()) {
+                        s.calendar.select(day);
+                    }
+                }
+            } else if s.active != 0 && matches!(action, Action::FocusCapture) {
+                s.navigate(hwnd, 0);
+            } else if s.active != 2 && matches!(action, Action::SelectCourse(_)) {
+                s.navigate(hwnd, 2);
             }
+
             if let Err(e) = s.calendar.act(action, &mut s.data) {
                 s.calendar.feedback(e);
             }
             s.motion = s.system_motion && s.data.motion;
+            if matches!(
+                action,
+                Action::Done(_) | Action::ToggleTodayDone(_) | Action::Delete
+            ) || (action == Action::Save && !s.calendar.editing())
+            {
+                s.renderer = None;
+            }
             s.relayout = true;
-            s.calendar.changed = now_t;
-            if s.motion {
+            let panel_changed = !navigating && before != s.calendar.panel();
+            if panel_changed {
+                s.calendar.changed = now_t;
+            }
+            let nav_animating = matches!(action, Action::ToggleNav | Action::CloseNav)
+                || (was_nav_open && !s.calendar.nav_open);
+            if (panel_changed || nav_animating) && s.motion {
                 SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
-                SetTimer(Some(hwnd), TIMER_SETTLE, 340, None);
-            } else {
-                let _ = KillTimer(Some(hwnd), TIMER_WAVE);
+                SetTimer(Some(hwnd), TIMER_SETTLE, 440, None);
+            }
+            if was_moving != s.motion {
+                if s.motion {
+                    s.settled = false;
+                    SetTimer(Some(hwnd), TIMER_WAVE, 33, None);
+                } else {
+                    let _ = KillTimer(Some(hwnd), TIMER_WAVE);
+                    let _ = KillTimer(Some(hwnd), TIMER_SETTLE);
+                }
             }
         });
         sync_timers(hwnd);
@@ -499,8 +608,18 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
         }
         WM_CHAR => {
+            if matches!(wp.0, 9 | 13 | 27) {
+                return LRESULT(0);
+            }
+            let mut button = Action::Idle;
             state(|s| {
                 if !s.bench && !s.calendar.nav_open {
+                    if wp.0 == 32 && s.active == 1 && s.calendar.editing() {
+                        button = s.calendar.activate(true);
+                        if button != Action::Idle {
+                            return;
+                        }
+                    }
                     if s.active == 1 && s.calendar.editing() {
                         s.calendar.character(wp.0 as u16);
                         s.relayout = true;
@@ -512,6 +631,9 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     }
                 }
             });
+            if button != Action::Idle {
+                interact(hwnd, button);
+            }
         }
         WM_LBUTTONUP => {
             wake(hwnd);
@@ -562,8 +684,21 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     interact(hwnd, Action::Cancel);
                 }
             } else if editing {
-                if wp.0 == 13 {
-                    interact(hwnd, Action::Save);
+                if wp.0 == 9 {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_SHIFT};
+                    let reverse = GetKeyState(VK_SHIFT.0 as i32) < 0;
+                    state(|s| {
+                        if s.relayout {
+                            s.arrange(hwnd);
+                        }
+                        s.calendar.tab(reverse);
+                        s.relayout = true;
+                    });
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                } else if wp.0 == 13 {
+                    let mut action = Action::Idle;
+                    state(|s| action = s.calendar.activate(false));
+                    interact(hwnd, action);
                 }
             } else if capturing {
                 if wp.0 == 13 {
@@ -599,21 +734,18 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         SELECT if wp.0 < 5 => {
             wake(hwnd);
+            let mut same = false;
+            state(|s| same = s.active == wp.0);
+            if same {
+                return LRESULT(0);
+            }
+            if !confirm_change(hwnd, false) {
+                return LRESULT(0);
+            }
             state(|s| {
-                let t = s.start.elapsed().as_secs_f32();
-                s.from = s.lens(t);
-                if s.active != wp.0 || wp.0 == 1 {
-                    s.calendar.reset();
-                }
-                s.active = wp.0;
-                if matches!(wp.0, 0 | 2) {
-                    s.calendar.refresh_pdfs();
-                }
-                s.relayout = true;
-                s.changed = t;
-                if s.motion {
-                    SetTimer(Some(hwnd), TIMER_WAVE, 16, None);
-                    SetTimer(Some(hwnd), TIMER_SETTLE, 440, None);
+                if s.active != wp.0 {
+                    s.navigate(hwnd, wp.0);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
                 }
             });
             sync_timers(hwnd);
@@ -636,12 +768,12 @@ unsafe extern "system" fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 schedule(hwnd);
             }
             WM_RBUTTONUP => {
-                let _ = DestroyWindow(hwnd);
+                if confirm_change(hwnd, false) { let _ = DestroyWindow(hwnd); }
             }
             _ => {}
         },
         QUIT => {
-            let _ = DestroyWindow(hwnd);
+            if confirm_change(hwnd, false) { let _ = DestroyWindow(hwnd); }
         }
         WM_DESTROY => {
             state(|s| s.renderer = None);

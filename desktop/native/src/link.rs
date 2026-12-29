@@ -260,7 +260,7 @@ pub fn accept(study: &mut Study, editing: bool) -> bool {
         return false;
     };
     let mut next = study.clone();
-    let Ok(changes) = next.agenda.merge(other) else {
+    let Ok(changes) = next.merge_phone(other) else {
         return false;
     };
     aad = format!("PhoenixSync/1/pull/{}", req.challenge);
