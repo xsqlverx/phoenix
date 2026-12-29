@@ -58,6 +58,36 @@ fn curve(x: f32, y: f32, x2: f32, y2: f32, x3: f32, y3: f32) -> D2D1_BEZIER_SEGM
     }
 }
 
+// Measure once per layout, not per animation frame. Use the same DirectWrite
+// face, weight and wrapping as the title tiles, including font fallback.
+pub fn heading_height(text: &str, width: f32) -> f32 {
+    fn lines(text: &str, width: f32) -> Result<u32> {
+        unsafe {
+            let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let fmt = dw.CreateTextFormat(
+                w!("Segoe UI"),
+                None,
+                DWRITE_FONT_WEIGHT_LIGHT,
+                DWRITE_FONT_STYLE_NORMAL,
+                DWRITE_FONT_STRETCH_NORMAL,
+                theme::HEADING,
+                w!("en-US"),
+            )?;
+            fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_WHOLE_WORD)?;
+            let layout = dw.CreateTextLayout(
+                &text.encode_utf16().collect::<Vec<_>>(),
+                &fmt,
+                width,
+                1000.,
+            )?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut metrics)?;
+            Ok(metrics.lineCount)
+        }
+    }
+    if matches!(lines(text, width), Ok(1)) { 32. } else { 60. }
+}
+
 pub struct Renderer {
     dw: IDWriteFactory,
     labels: std::cell::RefCell<Vec<Option<IDWriteTextLayout>>>,

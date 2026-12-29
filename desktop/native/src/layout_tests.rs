@@ -12,6 +12,15 @@ fn workspace_zoom_respects_compact_windows_and_monitor_scaling() {
     assert!((workspace_zoom(1280., 1000. / 1.5) * 1.5 - workspace_zoom(1920., 1000.)).abs() < 0.01);
 }
 
+#[test]
+fn short_titles_dont_reserve_a_second_line() {
+    let short = super::render::heading_height("Lab preparation", 400.);
+    let long = super::render::heading_height(
+        "Review discrete mathematics and finish the practice questions", 400.,
+    );
+    assert!(short < long);
+}
+
 fn sample_day(cal: &Calendar) -> Study {
     let mut study = Study::default();
     for title in [
@@ -22,7 +31,8 @@ fn sample_day(cal: &Calendar) -> Study {
         "Finish the worksheet",
         "Submit report",
     ] {
-        let entry = Entry::new(title, &cal.day.to_string(), "14:00").unwrap();
+        let time = if title == "Lab preparation" { "09:00" } else { "14:00" };
+        let entry = Entry::new(title, &cal.day.to_string(), time).unwrap();
         study.agenda.entries.push(entry);
     }
     study

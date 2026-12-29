@@ -715,10 +715,17 @@ pub fn build_command(
         })
         .or_else(|| hero_idx.map(|i| (i, &study.agenda.entries[i])));
 
+    let title_h = if lock_on {
+        0.
+    } else if let Some((_, entry)) = active_entry {
+        crate::render::heading_height(&entry.title, arena_w - 36.)
+    } else {
+        0.
+    };
     let hero_h = if lock_on {
         196.
     } else if active_entry.is_some() {
-        216.
+        156. + title_h
     } else {
         150.
     };
@@ -883,11 +890,12 @@ pub fn build_command(
             mx + 18.,
             hero_y + 32.,
             arena_w - 36.,
-            60.,
+            title_h,
             theme::HEADING,
             theme::TEXT_PRIMARY,
             &e.title,
         );
+        let meta_y = hero_y + 32. + title_h;
         let due_str = if e.time.is_empty() {
             e.date.clone()
         } else {
@@ -904,7 +912,7 @@ pub fn build_command(
         if let Some((pdf_idx, pdf)) = matching_pdf {
             s.mono_label(
                 mx + 18.,
-                hero_y + 96.,
+                meta_y + 4.,
                 arena_w * 0.44,
                 13.,
                 theme::TEXT_SECONDARY,
@@ -913,7 +921,7 @@ pub fn build_command(
             let pw = (arena_w * 0.48).min(200.);
             s.card(
                 mx + arena_w - 18. - pw,
-                hero_y + 92.,
+                meta_y,
                 pw,
                 24.,
                 12.,
@@ -925,7 +933,7 @@ pub fn build_command(
             );
             s.mono_center(
                 mx + arena_w - 18. - pw + 6.,
-                hero_y + 92.,
+                meta_y,
                 pw - 12.,
                 24.,
                 theme::CAPTION,
@@ -935,7 +943,7 @@ pub fn build_command(
         } else {
             s.mono_label(
                 mx + 18.,
-                hero_y + 96.,
+                meta_y + 4.,
                 arena_w - 36.,
                 13.,
                 theme::TEXT_SECONDARY,
@@ -943,7 +951,7 @@ pub fn build_command(
             );
         }
 
-        let chip_y = hero_y + 124.;
+        let chip_y = meta_y + 32.;
         let cw = 48.;
         for (ci, mins) in [15u16, 25, 45, 60].into_iter().enumerate() {
             let cx = mx + 18. + ci as f32 * (cw + 7.);
@@ -1522,6 +1530,7 @@ pub fn build_academics(
     }
 
     // Right panel: Selected Course Detail
+    let detail = s.tiles.len();
     let idx = cal.s2_selected.min(COURSES.len() - 1);
     let course = &COURSES[idx];
     let saved_entry = record(&study.agenda.entries, idx);
@@ -1551,11 +1560,12 @@ pub fn build_academics(
         theme::SKY,
         format!("{}  ·  {} CREDITS  ·  CIA / {}", course.0, course.2.max(1), course.3),
     );
+    let title_h = crate::render::heading_height(course.1, detail_w - 40.);
     s.wrapped(
         detail_x + 20.,
         my + 34.,
         detail_w - 40.,
-        60.,
+        title_h,
         theme::HEADING,
         theme::TEXT_PRIMARY,
         course.1,
@@ -1563,7 +1573,7 @@ pub fn build_academics(
     if !v[0].is_empty() {
         s.mono_label(
             detail_x + 20.,
-            my + 96.,
+            my + 36. + title_h,
             detail_w - 40.,
             theme::CAPTION,
             theme::AMBER_CREAM,
@@ -1571,7 +1581,7 @@ pub fn build_academics(
         );
     }
 
-    let att_y = my + if v[0].is_empty() { 100. } else { 120. };
+    let att_y = my + title_h + if v[0].is_empty() { 40. } else { 60. };
     s.card(
         detail_x + 20.,
         att_y,
@@ -1726,10 +1736,11 @@ pub fn build_academics(
         false,
     );
 
+    let end_y = s.fit_panel(detail, if cal.note.is_empty() { 18. } else { 42. });
     if !cal.note.is_empty() {
         s.mono_label(
             detail_x + 20.,
-            my + mh - 30.,
+            end_y - 30.,
             detail_w - 40.,
             theme::CAPTION,
             theme::AMBER_CREAM,

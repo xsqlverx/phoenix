@@ -413,7 +413,7 @@ impl Scene {
         text: impl Into<String>,
     ) {
         self.label(x, y, w, size, fg, text);
-        self.last_tile_mut().h = h.max(size * 2.4);
+        self.last_tile_mut().h = h.max(size * 1.45);
     }
 
     #[allow(clippy::too_many_arguments)]
