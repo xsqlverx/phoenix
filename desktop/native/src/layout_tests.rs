@@ -36,12 +36,15 @@ fn queue_grows_in_whole_rows_and_keeps_attendance_reachable() {
     for count in [6, 2, 1, 0] {
         study.agenda.entries.truncate(count);
         cal.render_tab(0, 1040., 648., &study);
+        assert!(cal.scene.bars.is_empty(), "no attendance has been logged");
         let tiles = &cal.scene.tiles;
         let attendance = tiles.iter().find(|t| t.text == "S2 ATTENDANCE WATCH").unwrap();
         assert!(attendance.y < previous);
         previous = attendance.y;
-        let visible = tiles.iter().filter(|t| matches!(t.action, Action::ToggleTodayDone(_))
-            && t.x > 600.).count();
+        let visible = tiles
+            .iter()
+            .filter(|t| matches!(t.action, Action::ToggleTodayDone(_)) && t.x > attendance.x)
+            .count();
         assert_eq!(visible, count.min(4));
         assert!(tiles.iter().any(|t| matches!(t.action, Action::SelectCourse(_))));
     }
@@ -51,7 +54,9 @@ fn queue_grows_in_whole_rows_and_keeps_attendance_reachable() {
 fn panels_fit_across_window_sizes() {
     let mut cal = Calendar::default();
     cal.pdfs.clear();
-    let busy = sample_day(&cal);
+    let mut busy = sample_day(&cal);
+    super::semester::adjust_attendance(&mut busy.agenda, 0, 4, 5).unwrap();
+    super::semester::adjust_attendance(&mut busy.agenda, 2, 0, 1).unwrap();
     let empty = Study::default();
     let output = std::env::var_os("PHOENIX_PREVIEWS");
     for (width, height) in [(844, 560), (1160, 720), (1366, 680), (1920, 1000), (2560, 900)] {
@@ -60,6 +65,11 @@ fn panels_fit_across_window_sizes() {
         for (state, data) in [("empty", &empty), ("busy", &busy)] {
             for tab in 0..5 {
                 cal.render_tab(tab, w, h, data);
+                if tab == 0 && state == "busy" {
+                    // Both measured courses keep their bars, including a real 0%.
+                    assert_eq!(cal.scene.bars.len(), 2);
+                    assert_eq!(cal.scene.bars[0].ratio, 0.);
+                }
                 for t in &cal.scene.tiles {
                     assert!(t.x >= 0. && t.y >= 0. && t.w > 0. && t.h > 0.);
                     assert!(t.x + t.w <= w + 0.1 && t.y + t.h <= h + 0.1,

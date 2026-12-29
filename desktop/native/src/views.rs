@@ -720,7 +720,7 @@ pub fn build_command(
     } else if active_entry.is_some() {
         216.
     } else {
-        168.
+        150.
     };
     s.card(
         mx,
@@ -1023,14 +1023,13 @@ pub fn build_command(
             theme::TEXT_PRIMARY,
             "Everything urgent is clear",
         );
-        s.wrapped(
+        s.label(
             mx + 18.,
-            hero_y + 68.,
+            hero_y + 66.,
             arena_w - 36.,
-            46.,
             theme::BODY,
             theme::TEXT_SECONDARY,
-            "Capture a session above or launch an untethered deep focus sprint.",
+            "Capture a task above or start a focus session.",
         );
         let btn_y = hero_y + hero_h - 50.;
         s.button(
@@ -1150,7 +1149,7 @@ pub fn build_command(
     let queue_capacity = ((mh * 0.50 - 52.) / queue_step).floor().max(1.) as usize;
     let visible = list_indices.len().min(queue_capacity);
     let up_h = if visible == 0 {
-        98.
+        80.
     } else {
         52. + visible as f32 * queue_step
     };
@@ -1198,14 +1197,13 @@ pub fn build_command(
 
     let mut uy = my + 44.;
     if list_indices.is_empty() {
-        s.wrapped(
+        s.label(
             runway_x + 16.,
             uy,
             runway_w - 32.,
-            48.,
             theme::BODY,
             theme::TEXT_DIM,
-            "No pending blocks yet. Capture a task or open Day Timeline.",
+            "No pending blocks today.",
         );
     } else {
         for idx in list_indices.into_iter().take(visible) {
@@ -1299,10 +1297,8 @@ pub fn build_command(
 
     // 5. Right Runway Bottom: S2 Attendance Watch
     let s2_y = my + up_h + gap;
-    let course_step = 46.;
-    let course_capacity = ((my + mh - s2_y - 52.) / course_step).floor() as usize;
-    let course_count = course_capacity.min(COURSES.len());
-    let s2_h = 52. + course_count as f32 * course_step;
+    let attendance = s.tiles.len();
+    let s2_h = my + mh - s2_y;
     s.card(
         runway_x,
         s2_y,
@@ -1361,13 +1357,19 @@ pub fn build_command(
     ranked_s2.sort_by_key(|r| (r.0, r.1));
 
     let mut sy = s2_y + 44.;
-    for (_, idx, st) in ranked_s2.into_iter().take(course_count) {
+    for (_, idx, st) in ranked_s2 {
+        // An unlogged course has no percentage to plot. Keep its name and
+        // status in a single row, distinct from a recorded 0% attendance.
+        let row_h = if st.is_some() { 40. } else { 32. };
+        if sy + row_h > s2_y + s2_h - 12. {
+            break;
+        }
         let c = &COURSES[idx];
         s.card(
             runway_x + 14.,
             sy,
             runway_w - 28.,
-            39.,
+            row_h,
             10.,
             theme::SURFACE,
             0.78,
@@ -1384,23 +1386,31 @@ pub fn build_command(
             c.1,
         );
 
-        let (pct_str, bar_color, ratio) = match st {
-            Some(v) => {
-                let col = if v.gap > 0 {
-                    theme::CORAL
-                } else if v.safe_hours <= 1 {
-                    theme::AMBER
-                } else {
-                    theme::MINT
-                };
-                let tag = if v.gap > 0 {
-                    format!("{:.0}% (-{}h)", v.percent, v.gap)
-                } else {
-                    format!("{:.0}% (+{}h)", v.percent, v.safe_hours)
-                };
-                (tag, col, (v.percent as f32 / 100.).clamp(0., 1.))
-            }
-            None => ("No log".to_string(), theme::TEXT_DIM, 0.),
+        let (pct_str, bar_color) = if let Some(v) = st {
+            let col = if v.gap > 0 {
+                theme::CORAL
+            } else if v.safe_hours <= 1 {
+                theme::AMBER
+            } else {
+                theme::MINT
+            };
+            let tag = if v.gap > 0 {
+                format!("{:.0}% (-{}h)", v.percent, v.gap)
+            } else {
+                format!("{:.0}% (+{}h)", v.percent, v.safe_hours)
+            };
+            s.bars.push(BarScene {
+                x: runway_x + 24.,
+                y: sy + 27.,
+                w: runway_w - 48.,
+                h: 4.5,
+                ratio: (v.percent as f32 / 100.).clamp(0., 1.),
+                color: col,
+                track_color: theme::BORDER,
+            });
+            (tag, col)
+        } else {
+            ("No log".to_string(), theme::TEXT_DIM)
         };
         s.mono_right(
             runway_x + 24.,
@@ -1410,17 +1420,9 @@ pub fn build_command(
             bar_color,
             pct_str,
         );
-        s.bars.push(BarScene {
-            x: runway_x + 24.,
-            y: sy + 27.,
-            w: runway_w - 48.,
-            h: 4.5,
-            ratio,
-            color: bar_color,
-            track_color: theme::BORDER,
-        });
-        sy += course_step;
+        sy += row_h + 6.;
     }
+    s.fit_panel(attendance, 12.);
 }
 
 pub fn build_academics(
@@ -2107,7 +2109,7 @@ pub fn build_settings(
         left_w - 36.,
         theme::CAPTION,
         theme::TEXT_DIM,
-        "Phoenix 0.6.3 · Win32 Direct2D · DPAPI Local Vault",
+        concat!("Phoenix ", env!("CARGO_PKG_VERSION"), " · Direct2D · DPAPI Local Vault"),
     );
 
     // Right panel: Tailscale Sync, Pair Code, Vault Backup/Restore

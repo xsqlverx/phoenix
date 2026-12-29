@@ -254,7 +254,7 @@ pub fn cockpit_insight(study: &Study, now: DateTime<Local>) -> String {
             if completed_today == 1 { "" } else { "s" }
         )
     } else {
-        "Zero focus logged today — capture a block or hit Enter Lock-In".to_string()
+        "No focus time logged today. Start a Lock-In session.".to_string()
     }
 }
 
