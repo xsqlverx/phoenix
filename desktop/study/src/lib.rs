@@ -645,15 +645,11 @@ impl Agenda {
             struct Reply<'a> {
                 entries: &'a [Entry],
                 reviews: &'a BTreeMap<String, Review>,
-                #[serde(skip_serializing_if = "Vec::is_empty")]
                 focus_sessions: &'a [FocusSession],
-                #[serde(skip_serializing_if = "Vec::is_empty")]
                 profiles: &'a [AcademicProfile],
-                #[serde(skip_serializing_if = "String::is_empty")]
                 active_profile: &'a str,
                 #[serde(skip_serializing_if = "is_zero_u64")]
                 active_profile_rev: u64,
-                #[serde(skip_serializing_if = "String::is_empty")]
                 active_profile_stamp: &'a str,
                 pdf_version: u8,
             }
