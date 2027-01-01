@@ -32,7 +32,7 @@ pub struct BriefSection {
 }
 
 fn is_operational(e: &Entry) -> bool {
-    !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday" | "predicted")
+    !e.deleted && !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday" | "predicted")
 }
 
 fn parse_entry_time(s: &str) -> Option<NaiveTime> {
@@ -48,6 +48,7 @@ fn parse_entry_time(s: &str) -> Option<NaiveTime> {
 pub fn consistency_grid(study: &Study, today: NaiveDate) -> Vec<ConsistencyCell> {
     let mut out = Vec::with_capacity(28);
     let visible = &study.agenda.entries;
+    let (_, focus_mins_map) = study.focus_maps();
     for offset in (0..28).rev() {
         let day = today - Duration::days(offset);
         let iso = day.to_string();
@@ -61,15 +62,7 @@ pub fn consistency_grid(study: &Study, today: NaiveDate) -> Vec<ConsistencyCell>
                 }
             }
         }
-        let logged = study.focus_minutes_log.get(&iso).copied().unwrap_or(0);
-        let focus_day = study.focus_days.iter().any(|d| d == &iso);
-        let focus_mins = if logged > 0 {
-            logged
-        } else if focus_day {
-            25
-        } else {
-            0
-        };
+        let focus_mins = focus_mins_map.get(&iso).copied().unwrap_or(0);
         let task_part = if planned > 0 {
             (completed as f32 / planned as f32).clamp(0.0, 1.0)
         } else if completed > 0 {
@@ -92,12 +85,13 @@ pub fn consistency_grid(study: &Study, today: NaiveDate) -> Vec<ConsistencyCell>
 }
 
 pub fn execution_streak(study: &Study, today: NaiveDate) -> usize {
+    let (focus_days_map, focus_mins_map) = study.focus_maps();
     let mut streak = 0usize;
     for offset in 0..90 {
         let day = today - Duration::days(offset);
         let iso = day.to_string();
-        let has_focus = study.focus_days.iter().any(|d| d == &iso)
-            || study.focus_minutes_log.get(&iso).copied().unwrap_or(0) > 0;
+        let has_focus = focus_days_map.get(&iso).copied().unwrap_or(0) > 0
+            || focus_mins_map.get(&iso).copied().unwrap_or(0) > 0;
         let has_done = study
             .agenda
             .entries
@@ -155,7 +149,7 @@ pub fn next_priority(
     let mut upcoming_times_today: Vec<NaiveTime> = Vec::new();
 
     for (idx, e) in agenda.entries.iter().enumerate() {
-        if e.done || !is_operational(e) {
+        if e.done || e.deleted || !is_operational(e) {
             continue;
         }
         let Ok(d) = NaiveDate::parse_from_str(&e.date, "%Y-%m-%d") else {
@@ -208,23 +202,15 @@ pub fn cockpit_insight(study: &Study, now: DateTime<Local>) -> String {
     let today = now.date_naive();
     let today_iso = today.to_string();
     let streak = execution_streak(study, today);
-    let today_focus = study
-        .focus_minutes_log
-        .get(&today_iso)
-        .copied()
-        .unwrap_or_else(|| {
-            if study.focus_days.iter().any(|d| d == &today_iso) {
-                25
-            } else {
-                0
-            }
-        });
+    let (_, focus_mins_map) = study.focus_maps();
+    let today_focus = focus_mins_map.get(&today_iso).copied().unwrap_or(0);
     let urgent_today = study
         .agenda
         .entries
         .iter()
         .filter(|e| {
-            !e.done
+            !e.deleted
+                && !e.done
                 && e.date <= today_iso
                 && matches!(
                     e.kind.as_str(),

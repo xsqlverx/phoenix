@@ -331,10 +331,11 @@ unsafe fn interact(hwnd: HWND, action: Action) {
             | Action::Settings
             | Action::CoursePage(_)
             | Action::Delete
+            | Action::CancelSeries
             | Action::FocusCapture
             | Action::SelectCourse(_)
             | Action::DateJump(_)
-    ) && !confirm_change(hwnd, action == Action::Delete)
+    ) && !confirm_change(hwnd, matches!(action, Action::Delete | Action::CancelSeries))
     {
         return;
     }
@@ -458,7 +459,7 @@ unsafe fn interact(hwnd: HWND, action: Action) {
             s.motion = s.system_motion && s.data.motion;
             if matches!(
                 action,
-                Action::Done(_) | Action::ToggleTodayDone(_) | Action::Delete
+                Action::Done(_) | Action::ToggleTodayDone(_) | Action::Delete | Action::CancelSeries
             ) || (action == Action::Save && !s.calendar.editing())
             {
                 s.renderer = None;

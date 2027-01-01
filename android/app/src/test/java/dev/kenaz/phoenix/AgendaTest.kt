@@ -85,11 +85,23 @@ class AgendaTest {
             val key = File(dir, "test.key").readText()
             val bytes = File(dir, "pc.phx").readBytes()
             val phone = Agenda.open(bytes, key)
-            assertEquals("Sample Ω", phone.entries.single().title)
+            assertEquals(2, phone.entries.size)
+            val sample = phone.entries.first { it.title == "Sample Ω" }
+            val cls = phone.entries.first { it.title == "Class Ω" }
+            assertTrue(cls.seriesId.isNotEmpty())
+            assertEquals(1, phone.profiles.size)
+            assertEquals(1, phone.focusSessions.size)
             assertEquals(3, phone.reviews.getValue("c01").interval)
             val reviewed = phone.rate("c01", java.time.LocalDate.parse("2028-03-03"), true)
-            val edited = reviewed.merge(Agenda(listOf(phone.entries.single().toggle(),
-                Entry("Offline phone", "2028-03-01", "12:00", kind = "deadline", subject = "Sample"))))
+            val edited = reviewed.merge(
+                Agenda(
+                    entries = listOf(
+                        sample.toggle(),
+                        cls.markDeleted(),
+                        Entry("Offline phone", "2028-03-01", "12:00", kind = "deadline", subject = "Sample")
+                    )
+                )
+            ).recordFocusSession("2028-02-29", 20, "A205EST04", "", "academic")
             assertEquals(edited, edited.merge(phone))
             File(dir, "phone.phx").writeBytes(edited.seal(key))
             val nonce=ByteArray(12).also{java.security.SecureRandom().nextBytes(it)}
@@ -102,11 +114,16 @@ class AgendaTest {
             assertEquals(course,Agenda.open(File(dir,"academic-return.phx").readBytes(),key).entries.single())
             val result = Agenda.open(File(dir, "return.phx").readBytes(), key)
             assertEquals(edited.reviews, result.reviews)
-            assertEquals(3, result.entries.size)
-            assertEquals("deadline", result.entries[1].kind)
-            assertEquals("Sample", result.entries[1].subject)
+            assertEquals(4, result.entries.size)
+            assertEquals(3, result.active().size)
+            assertEquals(2, result.focusSessions.size)
+            assertEquals(1, result.profiles.size)
+            val offline = result.entries.first { it.title == "Offline phone" }
+            assertEquals("deadline", offline.kind)
+            assertEquals("Sample", offline.subject)
             assertEquals(result, edited.merge(result).merge(phone))
-            assertTrue(result.entries.first().done)
+            assertTrue(result.entries.first { it.title == "Sample Ω" }.done)
+            assertTrue(result.entries.first { it.title == "Class Ω" }.deleted)
             assertTrue(runCatching { Entry("Invalid", "2027-02-29", "09:00") }.isFailure)
             bytes[20] = (bytes[20].toInt() xor 1).toByte()
             assertTrue(runCatching { Agenda.open(bytes, key) }.isFailure)
@@ -135,18 +152,19 @@ class AgendaTest {
         val study = Study(agenda = Agenda(listOf(doneEntry)))
             .recordFocus(today, 25)
             .recordFocus(today, 20)
-        assertEquals(2, study.focusDays[today.toString()])
-        assertEquals(45, study.focusMinutes[today.toString()])
+        val (focusDays, focusMinutes) = study.focusStats()
+        assertEquals(2, focusDays[today.toString()])
+        assertEquals(45, focusMinutes[today.toString()])
 
-        val grid = consistencyGrid(study.agenda, study.focusDays, study.focusMinutes, today)
+        val grid = consistencyGrid(study.agenda, focusDays, focusMinutes, today)
         assertEquals(28, grid.size)
         val todayCell = grid.single { it.isToday }
         assertEquals(2, todayCell.blocks)
         assertEquals(1, todayCell.completedTasks)
         assertEquals(3, todayCell.level)
-        assertEquals(1, executionStreak(study.agenda, study.focusDays, today))
+        assertEquals(1, executionStreak(study.agenda, focusDays, today))
 
-        val curve = momentumCurve(study.agenda, study.focusDays, study.focusMinutes, today)
+        val curve = momentumCurve(study.agenda, focusDays, focusMinutes, today)
         assertEquals(7, curve.size)
         assertTrue(curve.last() > curve.first())
     }

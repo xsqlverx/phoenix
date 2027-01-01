@@ -211,7 +211,7 @@ fn exchange(
     let v2 = material && size & 0x40000000 != 0;
     let len = (size & if v2 { 0x3fffffff } else { 0x7fffffff }) as usize;
     if material {
-        if !(if v2 { 29..=10_000_102 } else { 33..=10_000_028 }).contains(&len) {
+        if !(if v2 { 29..=phoenix_study::PDF_REQUEST_MAX } else { 33..=10_000_028 }).contains(&len) {
             return None;
         }
         let (tx, rx) = sync_channel(1);
@@ -327,11 +327,11 @@ fn process_request(
     editing: bool,
     persist: &mut impl FnMut(&Study) -> DataResult<()>,
 ) -> bool {
-    if editing || !study.online || (!study.phone.is_empty() && study.phone != req.peer) {
+    if editing || !study.online {
         return false;
     }
     if req.material {
-        if !study.phone.is_empty() {
+        if !study.phone.is_empty() && study.phone == req.peer {
             let _ = req.tx.send(study.code.as_bytes().to_vec());
         }
         return false;
@@ -353,7 +353,9 @@ fn process_request(
     let Ok(response) = next.agenda.seal_for(&study.code, &context) else {
         return false;
     };
-    let changed = changes > 0 || next.phone.is_empty();
+    // Key-bound pairing: any Tailscale peer that proves knowledge of `study.code`
+    // against the fresh challenge can sync and refresh the remembered phone IPv4.
+    let changed = changes > 0 || next.phone != req.peer;
     if changed {
         next.phone = req.peer;
         if persist(&next).is_err() {
@@ -514,18 +516,19 @@ mod tests {
         let expected_nonce = bad_challenge_req.body[..12].to_vec();
         bad_challenge_req.challenge = server_challenge;
 
-        // Wrong peer IP rejected.
+        // Wrong key from another IP rejected.
         let good_challenge = token();
-        let (wrong_peer_req, rx_wrong) =
-            make_sync_request("100.64.0.9", &good_challenge, &study.code, &incoming_agenda);
+        let (wrong_key_req, rx_wrong) =
+            make_sync_request("100.64.0.9", &good_challenge, &token(), &incoming_agenda);
 
         {
             let mut q = queue.lock().unwrap();
             q.push(bad_challenge_req).unwrap();
-            q.push(wrong_peer_req).unwrap();
+            q.push(wrong_key_req).unwrap();
         }
         assert!(!accept_queue(&queue, &mut study, false, |_| Ok(())));
         assert!(study.agenda.entries.is_empty());
+        assert_eq!(study.phone, "100.64.0.2");
         assert!(rx_bad.try_recv().is_err());
         assert!(rx_wrong.try_recv().is_err());
 
@@ -539,13 +542,14 @@ mod tests {
         assert!(study.agenda.entries.is_empty());
         assert!(rx_edit.try_recv().is_err());
 
-        // Valid request while idle succeeds and binds pull response to challenge + push nonce.
+        // Valid request from a reassigned Tailscale IP succeeds and updates study.phone.
         let (valid_req2, rx_ok) =
-            make_sync_request("100.64.0.2", &valid_challenge, &study.code, &incoming_agenda);
+            make_sync_request("100.64.0.9", &valid_challenge, &study.code, &incoming_agenda);
         let valid_nonce2 = valid_req2.body[..12].to_vec();
         assert_ne!(expected_nonce, valid_nonce);
         queue.lock().unwrap().push(valid_req2).unwrap();
         assert!(accept_queue(&queue, &mut study, false, |_| Ok(())));
+        assert_eq!(study.phone, "100.64.0.9");
         let resp = rx_ok.try_recv().unwrap();
         let mut pull_aad = format!("PhoenixSync/1/pull/{valid_challenge}").into_bytes();
         pull_aad.extend_from_slice(&valid_nonce2);

@@ -49,17 +49,20 @@ internal fun CockpitView(
     val pending = remember(rows) { rows.filterNot { it.done || it.kind in listOf("confirmed", "holiday") } }
     val (gap, choices) = remember(rows, now.withSecond(0).withNano(0), budget) { pickNow(rows, now, budget) }
     val hero = choices.firstOrNull()
-    val grid = remember(data.agenda, data.focusDays, data.focusMinutes, today) {
-        consistencyGrid(data.agenda, data.focusDays, data.focusMinutes, today)
+    val (focusDays, focusMinutes) = remember(data.focusDays, data.focusMinutes, data.agenda.focusSessions) {
+        data.focusStats()
     }
-    val streak = remember(data.agenda, data.focusDays, today) {
-        executionStreak(data.agenda, data.focusDays, today)
+    val grid = remember(data.agenda, focusDays, focusMinutes, today) {
+        consistencyGrid(data.agenda, focusDays, focusMinutes, today)
     }
-    val curve = remember(data.agenda, data.focusDays, data.focusMinutes, today) {
-        momentumCurve(data.agenda, data.focusDays, data.focusMinutes, today)
+    val streak = remember(data.agenda, focusDays, today) {
+        executionStreak(data.agenda, focusDays, today)
     }
-    val insight = remember(data.agenda, data.focusDays, now, budget) {
-        cockpitInsight(data.agenda, data.focusDays, now, budget)
+    val curve = remember(data.agenda, focusDays, focusMinutes, today) {
+        momentumCurve(data.agenda, focusDays, focusMinutes, today)
+    }
+    val insight = remember(data.agenda, focusDays, now, budget) {
+        cockpitInsight(data.agenda, focusDays, now, budget)
     }
     var selectedIdx by remember(today) { mutableIntStateOf(grid.indexOfFirst { it.isToday }.coerceAtLeast(0)) }
 
@@ -360,7 +363,7 @@ internal fun CockpitView(
         ) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("MOMENTUM", fontSize = 10.sp, fontFamily = FontFamily.Monospace, letterSpacing = 1.sp, color = PhoenixPalette.TextSecondary)
-                val todayBlocks = data.focusDays[today.toString()] ?: 0
+                val todayBlocks = focusDays[today.toString()] ?: 0
                 Text("$todayBlocks BLOCKS TODAY", fontSize = 10.sp, fontFamily = FontFamily.Monospace, color = PhoenixPalette.Sky)
             }
             Spacer(Modifier.height(10.dp))

@@ -39,7 +39,7 @@ fn round(agenda: &Agenda, today: NaiveDate) -> Round {
     let day = today.to_string();
     let completed = agenda.reviews.values().filter(|r| r.day == day).count();
     let mut topics: Vec<_> = agenda.entries.iter()
-        .filter(|e| e.kind == "confirmed" && e.date <= day).collect();
+        .filter(|e| !e.deleted && e.kind == "confirmed" && e.date <= day).collect();
     topics.sort_by(|a, b| b.date.cmp(&a.date).then(a.id.cmp(&b.id)));
     let cards = topics.into_iter().map(|e| Prompt {
         id: e.id.clone(),

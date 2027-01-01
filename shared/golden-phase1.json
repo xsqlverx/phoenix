@@ -1,0 +1,325 @@
+{
+  "schema": 1,
+  "valid_entries": [
+    {
+      "id": "11111111111111111111111111111111",
+      "title": "Linear Algebra Lecture",
+      "subject": "A205MAT01",
+      "kind": "class",
+      "minutes": 90,
+      "date": "2027-01-04",
+      "time": "09:00",
+      "done": false,
+      "rev": 1,
+      "stamp": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "deleted": false,
+      "series_id": "99999999999999999999999999999999"
+    },
+    {
+      "id": "22222222222222222222222222222222",
+      "title": "Removed task",
+      "subject": "",
+      "kind": "",
+      "minutes": 30,
+      "date": "2027-01-05",
+      "time": "14:00",
+      "done": false,
+      "rev": 2,
+      "stamp": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "deleted": true,
+      "series_id": ""
+    }
+  ],
+  "invalid_entries": [
+    {
+      "reason": "bad_series_id",
+      "id": "33333333333333333333333333333333",
+      "title": "Bad Series",
+      "subject": "A205MAT01",
+      "kind": "class",
+      "minutes": 45,
+      "date": "2027-01-04",
+      "time": "09:00",
+      "done": false,
+      "rev": 1,
+      "stamp": "cccccccccccccccccccccccccccccccc",
+      "deleted": false,
+      "series_id": "not-a-hex-token"
+    },
+    {
+      "reason": "invalid_leap_day",
+      "id": "44444444444444444444444444444444",
+      "title": "Impossible Date",
+      "subject": "",
+      "kind": "",
+      "minutes": 45,
+      "date": "2027-02-29",
+      "time": "10:00",
+      "done": false,
+      "rev": 1,
+      "stamp": "dddddddddddddddddddddddddddddddd",
+      "deleted": false,
+      "series_id": ""
+    }
+  ],
+  "tombstone_merge": {
+    "local": {
+      "entries": [
+        {
+          "id": "aaaa0000000000000000000000000001",
+          "title": "Alive locally rev 1",
+          "subject": "A205PHT02",
+          "kind": "deadline",
+          "minutes": 45,
+          "date": "2027-01-06",
+          "time": "10:00",
+          "done": false,
+          "rev": 1,
+          "stamp": "11111111111111111111111111111111",
+          "deleted": false,
+          "series_id": ""
+        },
+        {
+          "id": "aaaa0000000000000000000000000002",
+          "title": "Tombstone locally rev 2",
+          "subject": "",
+          "kind": "",
+          "minutes": 30,
+          "date": "2027-01-06",
+          "time": "12:00",
+          "done": false,
+          "rev": 2,
+          "stamp": "22222222222222222222222222222222",
+          "deleted": true,
+          "series_id": ""
+        },
+        {
+          "id": "aaaa0000000000000000000000000003",
+          "title": "Tiebreak live",
+          "subject": "",
+          "kind": "",
+          "minutes": 25,
+          "date": "2027-01-06",
+          "time": "15:00",
+          "done": false,
+          "rev": 3,
+          "stamp": "10000000000000000000000000000000",
+          "deleted": false,
+          "series_id": ""
+        }
+      ]
+    },
+    "remote": {
+      "entries": [
+        {
+          "id": "aaaa0000000000000000000000000001",
+          "title": "Alive locally rev 1",
+          "subject": "A205PHT02",
+          "kind": "deadline",
+          "minutes": 45,
+          "date": "2027-01-06",
+          "time": "10:00",
+          "done": false,
+          "rev": 2,
+          "stamp": "33333333333333333333333333333333",
+          "deleted": true,
+          "series_id": ""
+        },
+        {
+          "id": "aaaa0000000000000000000000000002",
+          "title": "Restored remotely rev 3",
+          "subject": "",
+          "kind": "",
+          "minutes": 30,
+          "date": "2027-01-06",
+          "time": "12:00",
+          "done": false,
+          "rev": 3,
+          "stamp": "44444444444444444444444444444444",
+          "deleted": false,
+          "series_id": ""
+        },
+        {
+          "id": "aaaa0000000000000000000000000003",
+          "title": "Tiebreak tomb",
+          "subject": "",
+          "kind": "",
+          "minutes": 25,
+          "date": "2027-01-06",
+          "time": "15:00",
+          "done": false,
+          "rev": 3,
+          "stamp": "f0000000000000000000000000000000",
+          "deleted": true,
+          "series_id": ""
+        }
+      ]
+    },
+    "expected_deleted": {
+      "aaaa0000000000000000000000000001": true,
+      "aaaa0000000000000000000000000002": false,
+      "aaaa0000000000000000000000000003": true
+    },
+    "expected_active_count": 1
+  },
+  "series_ops": {
+    "series_id": "55555555555555555555555555555555",
+    "cancel_from": "2027-01-11",
+    "entries": [
+      {
+        "id": "bbbb0000000000000000000000000001",
+        "title": "Physics Lecture",
+        "subject": "A205PHT02",
+        "kind": "class",
+        "minutes": 45,
+        "date": "2027-01-04",
+        "time": "09:00",
+        "done": false,
+        "rev": 1,
+        "stamp": "11111111111111111111111111111111",
+        "deleted": false,
+        "series_id": "55555555555555555555555555555555"
+      },
+      {
+        "id": "bbbb0000000000000000000000000002",
+        "title": "Physics Lecture",
+        "subject": "A205PHT02",
+        "kind": "class",
+        "minutes": 45,
+        "date": "2027-01-11",
+        "time": "09:00",
+        "done": false,
+        "rev": 1,
+        "stamp": "22222222222222222222222222222222",
+        "deleted": false,
+        "series_id": "55555555555555555555555555555555"
+      },
+      {
+        "id": "bbbb0000000000000000000000000003",
+        "title": "Physics Lecture",
+        "subject": "A205PHT02",
+        "kind": "class",
+        "minutes": 45,
+        "date": "2027-01-18",
+        "time": "09:00",
+        "done": false,
+        "rev": 1,
+        "stamp": "33333333333333333333333333333333",
+        "deleted": false,
+        "series_id": "55555555555555555555555555555555"
+      }
+    ],
+    "expected_active_after_cancel": [
+      "bbbb0000000000000000000000000001"
+    ]
+  },
+  "focus_merge": {
+    "local": [
+      {
+        "id": "cccc0000000000000000000000000001",
+        "date": "2027-01-01",
+        "minutes": 25,
+        "subject": "A205MAT01",
+        "entry_id": "",
+        "area": "academic"
+      },
+      {
+        "id": "cccc0000000000000000000000000002",
+        "date": "2027-01-01",
+        "minutes": 30,
+        "subject": "",
+        "entry_id": "",
+        "area": "career"
+      }
+    ],
+    "remote": [
+      {
+        "id": "cccc0000000000000000000000000002",
+        "date": "2027-01-01",
+        "minutes": 30,
+        "subject": "",
+        "entry_id": "",
+        "area": "career"
+      },
+      {
+        "id": "cccc0000000000000000000000000003",
+        "date": "2027-01-01",
+        "minutes": 45,
+        "subject": "A205EST04",
+        "entry_id": "",
+        "area": "academic"
+      }
+    ],
+    "expected_count": 3,
+    "expected_total_minutes_on_date": {
+      "2027-01-01": 100
+    }
+  },
+  "profile_merge": {
+    "local": {
+      "id": "aisat-cse-2026-s3",
+      "name": "AISAT CSE 2026 · S3",
+      "attendance_target": 75,
+      "ese_pass_percent": 40,
+      "overall_pass_percent": 50,
+      "courses": [
+        {
+          "code": "A205MAT03",
+          "name": "Probability and Statistics",
+          "short_name": "Prob & Stats",
+          "credits": 4,
+          "cia_max": 40,
+          "symbol": "σ"
+        }
+      ],
+      "rev": 1,
+      "stamp": "11111111111111111111111111111111"
+    },
+    "remote": {
+      "id": "aisat-cse-2026-s3",
+      "name": "AISAT CSE 2026 · Semester 3",
+      "attendance_target": 75,
+      "ese_pass_percent": 40,
+      "overall_pass_percent": 50,
+      "courses": [
+        {
+          "code": "A205MAT03",
+          "name": "Probability and Statistics",
+          "short_name": "Prob & Stats",
+          "credits": 4,
+          "cia_max": 40,
+          "symbol": "σ"
+        },
+        {
+          "code": "A205CST01",
+          "name": "Data Structures",
+          "short_name": "Data Structures",
+          "credits": 4,
+          "cia_max": 40,
+          "symbol": "⌘"
+        }
+      ],
+      "rev": 2,
+      "stamp": "22222222222222222222222222222222"
+    },
+    "expected_name": "AISAT CSE 2026 · Semester 3",
+    "expected_course_count": 2
+  },
+  "review_merge": {
+    "id": "c01",
+    "local": {
+      "day": "2027-01-01",
+      "interval": 3,
+      "rev": 1,
+      "stamp": "11111111111111111111111111111111"
+    },
+    "remote": {
+      "day": "2027-01-04",
+      "interval": 7,
+      "rev": 2,
+      "stamp": "22222222222222222222222222222222"
+    },
+    "expected_interval": 7,
+    "expected_day": "2027-01-04"
+  }
+}

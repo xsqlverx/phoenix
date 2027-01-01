@@ -88,6 +88,7 @@ pub enum Action {
     Kind(usize),
     TypeLabel,
     Delete,
+    CancelSeries,
     Save,
     Settings,
     Enable,
@@ -518,11 +519,12 @@ const TYPE: [&str; 10] = [
     "confirmed",
 ];
 pub fn visible_session(e: &Entry, entries: &[Entry]) -> bool {
-    e.kind != "academic"
+    !e.deleted
+        && e.kind != "academic"
         && !(matches!(e.kind.as_str(), "class" | "predicted")
             && entries
                 .iter()
-                .any(|h| h.kind == "holiday" && !h.done && h.date == e.date))
+                .any(|h| !h.deleted && h.kind == "holiday" && !h.done && h.date == e.date))
 }
 
 fn upcoming(entry: &Entry, selected: &str, today: &str, now: &str) -> bool {
@@ -641,6 +643,7 @@ impl Editor {
             row.kind = kind.into();
             row.minutes = minutes;
             row.subject = subject.into();
+            row.series_id = old.series_id.clone();
             next.agenda.merge(Agenda { entries: vec![row], ..Default::default() })?;
         } else {
             let n = if self.kind == 1 {
@@ -831,6 +834,7 @@ impl Calendar {
                         | Action::Subject(_)
                         | Action::Save
                         | Action::Delete
+                        | Action::CancelSeries
                         | Action::CourseFiles(_)
                         | Action::CoursePage(_)
                 )
@@ -984,10 +988,17 @@ impl Calendar {
                     let mins = ((elapsed + 30) / 60).max(1).min(180);
                     let today = Local::now().date_naive().to_string();
                     let mut next = study.clone();
-                    next.record_focus(&today, mins);
+                    let (subj, entry_id) = self
+                        .lock_target_id
+                        .as_deref()
+                        .and_then(|tid| next.agenda.entries.iter().find(|e| e.id == tid && !e.deleted))
+                        .map(|e| (e.subject.clone(), e.id.clone()))
+                        .unwrap_or_default();
+                    let area = if subj.is_empty() { "" } else { "academic" };
+                    next.record_focus_with_context(&today, mins, &subj, &entry_id, area);
                     if let Some(target_id) = &self.lock_target_id {
                         if let Some(row) =
-                            next.agenda.entries.iter_mut().find(|e| &e.id == target_id)
+                            next.agenda.entries.iter_mut().find(|e| &e.id == target_id && !e.deleted)
                         {
                             if !row.done {
                                 row.toggle();
@@ -1143,6 +1154,19 @@ impl Calendar {
                 next.save()?;
                 *study = next;
                 self.reset();
+            }
+            CancelSeries => {
+                let row = self.editor.as_ref().filter(|e| e.course.is_none())
+                    .and_then(|e| e.original.as_ref()).ok_or("Reopen this session.")?;
+                if row.series_id.is_empty() {
+                    return Err("Not part of a recurring series.");
+                }
+                let mut next = study.clone();
+                let count = next.cancel_series_from(&row.series_id, &row.date)?;
+                next.save()?;
+                *study = next;
+                self.reset();
+                self.note = format!("Cancelled {count} upcoming session{}.", if count == 1 { "" } else { "s" });
             }
             CourseFiles(i) => {
                 let dir = crate::materials::directory(COURSES[i].0)
@@ -1802,16 +1826,27 @@ impl Calendar {
                     Save,
                     true,
                 );
-                if ed.original.is_some() {
+                if let Some(orig) = ed.original.as_ref() {
                     s.button(
                         pad_side + inner_sw * 0.51,
                         fy + 60.,
                         inner_sw * 0.49,
                         35.,
-                        "Delete from PC",
+                        "Delete",
                         Delete,
                         false,
                     );
+                    if !orig.series_id.is_empty() {
+                        s.button(
+                            pad_side,
+                            fy + 102.,
+                            inner_sw,
+                            30.,
+                            "Cancel this & future",
+                            CancelSeries,
+                            false,
+                        );
+                    }
                 }
             }
             if let Some(t) = s.tiles.iter().find(|t| t.action == ed.focus) {
@@ -2086,7 +2121,7 @@ mod planner_regressions {
     }
 
     #[test]
-    fn removal_survives_reload_and_phone_sync_but_allows_backup_restore() {
+    fn removal_survives_reload_and_phone_sync_via_tombstone() {
         let mut data = Study::default();
         data.online = true;
         data.phone = "paired".into();
@@ -2102,10 +2137,26 @@ mod planner_regressions {
         assert!(data.remove_local(&stale).is_err());
         data.remove_local(&entry).unwrap();
         let mut data: Study = serde_json::from_slice(&serde_json::to_vec(&data).unwrap()).unwrap();
-        assert_eq!(data.merge_phone(backup.clone()).unwrap(), 0);
-        assert!(data.agenda.entries.is_empty());
+        assert_eq!(data.agenda.active_entries().count(), 0);
+        assert!(data.agenda.entries[0].deleted);
+        assert_eq!(data.agenda.entries[0].rev, entry.rev + 1);
+        assert_eq!(data.merge_phone(backup).unwrap(), 0);
+        assert_eq!(data.agenda.active_entries().count(), 0);
         assert!(data.online && data.phone == "paired" && data.code == code);
-        assert_eq!(data.restore_backup(backup).unwrap(), 1);
-        assert_eq!(data.agenda.entries, vec![entry]);
+
+        // Higher revision explicitly restores the entry.
+        let mut restored = entry.clone();
+        restored.rev = entry.rev + 2;
+        restored.stamp = phoenix_study::token();
+        assert_eq!(
+            data.restore_backup(Agenda {
+                entries: vec![restored.clone()],
+                ..Default::default()
+            })
+            .unwrap(),
+            1
+        );
+        assert_eq!(data.agenda.active_entries().count(), 1);
+        assert_eq!(data.agenda.entries[0], restored);
     }
 }

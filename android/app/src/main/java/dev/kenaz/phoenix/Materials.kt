@@ -53,8 +53,13 @@ class ReceivePdf:ComponentActivity(){
                                 busy=true
                                 scope.launch{
                                     val saved=runCatching{withContext(Dispatchers.IO){
+                                        val displayName=runCatching{
+                                            contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)?.use{cur->
+                                                if(cur.moveToFirst())cur.getString(0) else null
+                                            }
+                                        }.getOrNull()
                                         val bytes=contentResolver.openInputStream(uri)!!.use{readPdf(it)}
-                                        storeMaterial(this@ReceivePdf,c,bytes)
+                                        storeMaterial(this@ReceivePdf,c,bytes,displayName)
                                     }}.isSuccess
                                     Toast.makeText(this@ReceivePdf,if(saved)"Saved · queued for sync" else "Cannot read PDF or over 10 MB",Toast.LENGTH_LONG).show()
                                     if(saved)finish() else busy=false
@@ -218,13 +223,14 @@ private suspend fun pdfRpc(host:String,key:String,request:ByteArray):ByteArray=c
     }
 }
 
-internal suspend fun sendPending(ctx:Context,host:String,key:String){
+internal suspend fun sendPending(ctx:Context,host:String,key:String,pdfVersion:Int=2){
     fun paired()=Link.current.value?.let{it.host==host&&it.code==key}==true
     check(paired())
     val manifest=JSONObject(pdfRpc(host,key,"L".toByteArray()).decodeToString())
     val remote=manifest.keys().asSequence().toSet()
     val local=semester.flatMap{index(ctx,it).entries}.associate{it.key to it.value}
     val missing=(remote-local.keys)+(local.keys-remote)
+    val namesPrefs=ctx.getSharedPreferences("pdf-names",0)
     var failures=0
     for(id in missing){
         currentCoroutineContext().ensureActive()
@@ -240,7 +246,23 @@ internal suspend fun sendPending(ctx:Context,host:String,key:String){
             }else{
                 val bytes=f.inputStream().use(::readPdf)
                 check(c.code+hash(bytes)==id)
-                val ack=pdfRpc(host,key,("P"+id).toByteArray()+bytes)
+                val labelBytes=if(pdfVersion>=3){
+                    namesPrefs.getString(c.code+f.name,null)
+                        ?.removeSuffix(".pdf")
+                        ?.trim()
+                        ?.take(60)
+                        ?.toByteArray(Charsets.UTF_8)
+                        ?.takeIf{it.isNotEmpty()&&it.size<=120}
+                }else null
+                val request=if(labelBytes!=null){
+                    val header=ByteArray(2)
+                    header[0]=((labelBytes.size ushr 8) and 0xff).toByte()
+                    header[1]=(labelBytes.size and 0xff).toByte()
+                    ("N"+id).toByteArray()+header+labelBytes+bytes
+                }else{
+                    ("P"+id).toByteArray()+bytes
+                }
+                val ack=pdfRpc(host,key,request)
                 check(ack.decodeToString()=="OK")
             }
         }catch(e:CancellationException){throw e}

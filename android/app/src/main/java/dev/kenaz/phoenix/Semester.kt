@@ -50,11 +50,12 @@ internal val semester=listOf(
 )
 internal val Entry.due get()=kind in setOf("deadline","assignment","lab","submission","exam")
 internal fun Agenda.visible():List<Entry>{
-    val holidays=entries.filter{it.kind=="holiday"&&!it.done}.map{it.date}.toSet()
-    return entries.filterNot{it.kind=="academic"||it.kind in listOf("class","predicted")&&it.date in holidays}
+    val activeRows=entries.filterNot{it.deleted}
+    val holidays=activeRows.filter{it.kind=="holiday"&&!it.done}.map{it.date}.toSet()
+    return activeRows.filterNot{it.kind=="academic"||it.kind in listOf("class","predicted")&&it.date in holidays}
 }
 
-internal fun Course.record(rows:List<Entry>)=rows.find{it.kind=="academic"&&it.subject==code}
+internal fun Course.record(rows:List<Entry>)=rows.find{!it.deleted&&it.kind=="academic"&&it.subject==code}
 internal fun fields(row:Entry?)=row?.title.orEmpty().split('|').let{parts->List(6){parts.getOrNull(it).orEmpty()}}
 internal fun Course.valid(v:List<String>):Boolean {
     val limits=listOf(0,9999,9999,9999,cia,if(weight==0)0 else 100-cia)

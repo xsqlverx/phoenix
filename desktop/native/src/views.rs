@@ -1152,7 +1152,8 @@ pub fn build_command(
     let today_iso = today.to_string();
     let mut list_indices = ordered;
     for (idx, e) in study.agenda.entries.iter().enumerate() {
-        if e.date == today_iso
+        if !e.deleted
+            && e.date == today_iso
             && e.done
             && !matches!(e.kind.as_str(), "academic" | "confirmed" | "holiday")
             && !list_indices.contains(&idx)

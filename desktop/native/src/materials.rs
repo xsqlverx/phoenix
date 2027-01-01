@@ -63,6 +63,48 @@ fn identity(code: &str, bytes: &[u8]) -> String {
     key
 }
 
+pub fn sanitize_pdf_label(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    let no_ext = if trimmed.len() >= 4
+        && trimmed.as_bytes()[trimmed.len() - 4..].eq_ignore_ascii_case(b".pdf")
+    {
+        &trimmed[..trimmed.len() - 4]
+    } else {
+        trimmed
+    };
+    let mut out = String::with_capacity(no_ext.len().min(60));
+    let mut prev_space = false;
+    for ch in no_ext.chars() {
+        if out.len() >= 60 {
+            break;
+        }
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+            prev_space = false;
+        } else if ch == ' ' && !prev_space && !out.is_empty() {
+            out.push(' ');
+            prev_space = true;
+        }
+    }
+    let clean = out.trim().trim_matches(|c| c == '.' || c == '-' || c == '_');
+    if clean.is_empty() {
+        return None;
+    }
+    if clean.len() >= 32 && clean.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let upper = clean.to_ascii_uppercase();
+    if matches!(
+        upper.as_str(),
+        "CON" | "PRN" | "AUX" | "NUL"
+            | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
+            | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
+    ) {
+        return None;
+    }
+    Some(clean.to_string())
+}
+
 impl Library {
     fn manifest(&mut self) -> Option<Vec<u8>> {
         let mut cache = HashMap::new();
@@ -98,8 +140,41 @@ impl Library {
         serde_json::to_vec(&names).ok()
     }
 
-    // LIST is one byte. GET and PUT use a fixed 9-byte subject + 64 hex digest.
-    // File names supplied by the peer are never used for path construction.
+    fn store_pdf(&mut self, dir: &Path, id: &str, code: &str, hash: &str, label: Option<&str>, pdf: &[u8]) -> Option<Vec<u8>> {
+        if pdf.len() as u64 > MAX || !pdf.starts_with(b"%PDF-") || identity(code, pdf) != id {
+            return None;
+        }
+        if let Some(existing) = self.paths.get(id) {
+            if load(existing).as_deref() == Some(pdf) {
+                return Some(b"OK".to_vec());
+            }
+        }
+        let stem = label
+            .and_then(sanitize_pdf_label)
+            .map(|s| format!("{s}-{}", &hash[..8]))
+            .unwrap_or_else(|| hash.to_string());
+        let mut dest = dir.join(format!("{stem}.pdf"));
+        if dest.try_exists().ok()? {
+            if load(&dest).as_deref() == Some(pdf) {
+                return Some(b"OK".to_vec());
+            }
+            dest = dir.join(format!("{stem}-{}.pdf", phoenix_study::token()));
+        }
+        // Publish only a complete file. A hard link fails if the destination already exists.
+        let temp = dir.join(format!("{}.part", phoenix_study::token()));
+        let mut file = File::create_new(&temp).ok()?;
+        let result = file.write_all(pdf).and_then(|_| file.sync_all());
+        drop(file);
+        let published = result.and_then(|_| fs::hard_link(&temp, &dest));
+        let _ = fs::remove_file(&temp);
+        published.ok()?;
+        self.paths.insert(id.to_owned(), dest);
+        Some(b"OK".to_vec())
+    }
+
+    // LIST is one byte (`L`). GET (`G`) and PUT (`P`) use fixed 9-byte subject + 64 hex digest.
+    // Named PUT (`N`) adds a u16 BE length + sanitized UTF-8 display label before the PDF bytes.
+    // Raw peer filenames are never used for path construction.
     pub fn reply(&mut self, request: &[u8]) -> Option<Vec<u8>> {
         if request == b"L" {
             return self.manifest();
@@ -124,37 +199,37 @@ impl Library {
                 }
                 Some(pdf)
             }
-            b'P' => {
-                let pdf = &request[74..];
-                if pdf.len() as u64 > MAX || !pdf.starts_with(b"%PDF-") || identity(code, pdf) != id
-                {
+            b'P' => self.store_pdf(&dir, id, code, hash, None, &request[74..]),
+            b'N' => {
+                let len_bytes = request.get(74..76)?;
+                let name_len = u16::from_be_bytes([len_bytes[0], len_bytes[1]]) as usize;
+                if name_len > 120 {
                     return None;
                 }
-                if let Some(existing) = self.paths.get(id) {
-                    if load(existing).as_deref() == Some(pdf) {
-                        return Some(b"OK".to_vec());
-                    }
-                }
-                let mut dest = dir.join(format!("{hash}.pdf"));
-                if dest.try_exists().ok()? {
-                    if load(&dest).as_deref() == Some(pdf) {
-                        return Some(b"OK".to_vec());
-                    }
-                    dest = dir.join(format!("{hash}-{}.pdf", phoenix_study::token()));
-                }
-                // Publish only a complete file. A hard link fails if the destination already exists.
-                let temp = dir.join(format!("{}.part", phoenix_study::token()));
-                let mut file = File::create_new(&temp).ok()?;
-                let result = file.write_all(pdf).and_then(|_| file.sync_all());
-                drop(file);
-                let published = result.and_then(|_| fs::hard_link(&temp, &dest));
-                let _ = fs::remove_file(&temp);
-                published.ok()?;
-                self.paths.insert(id.to_owned(), dest);
-                Some(b"OK".to_vec())
+                let name_end = 76usize.checked_add(name_len)?;
+                let name_raw = std::str::from_utf8(request.get(76..name_end)?).ok()?;
+                let pdf = request.get(name_end..)?;
+                self.store_pdf(&dir, id, code, hash, Some(name_raw), pdf)
             }
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitizes_pdf_labels_and_rejects_reserved_or_traversal_names() {
+        assert_eq!(sanitize_pdf_label("../../Unit 1 Notes.pdf").as_deref(), Some("Unit 1 Notes"));
+        assert_eq!(sanitize_pdf_label("CON.pdf"), None);
+        assert_eq!(sanitize_pdf_label("lpt1"), None);
+        assert_eq!(
+            sanitize_pdf_label("0123456789abcdef0123456789abcdef.pdf"),
+            None
+        );
+        assert_eq!(sanitize_pdf_label("   ..///  "), None);
     }
 }
 
