@@ -485,7 +485,7 @@ internal fun CaptureView(
                     )
                     val suggestionId = prefillSuggestion?.id
                     if (suggestionId != null && data.agenda.entries.any {
-                            it.kind == row.kind && it.subject == row.subject &&
+                            !it.deleted && it.kind == row.kind && it.subject == row.subject &&
                                 it.date == row.date && it.time == row.time && it.title == row.title
                         }
                     ) {
@@ -498,7 +498,18 @@ internal fun CaptureView(
                         } else {
                             val current = old.agenda.entries.first { it.id == edit.id }
                             check(current.stamp == edit.stamp)
-                            old.agenda.merge(Agenda(listOf(row.copy(id = edit.id, done = edit.done, rev = edit.rev + 1))))
+                            old.agenda.merge(
+                                Agenda(
+                                    listOf(
+                                        row.copy(
+                                            id = edit.id,
+                                            done = edit.done,
+                                            rev = edit.rev + 1,
+                                            seriesId = edit.seriesId
+                                        )
+                                    )
+                                )
+                            )
                         }
                         if (suggestionId != null) check(agenda != old.agenda)
                         old.copy(agenda = agenda)
@@ -513,6 +524,53 @@ internal fun CaptureView(
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White
             )
+        }
+
+        if (edit != null) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(PhoenixPalette.PillShape)
+                        .background(Color(0x16FF8A7A))
+                        .border(1.dp, Color(0x45FF8A7A), PhoenixPalette.PillShape)
+                        .clickable {
+                            onSave(null) { old ->
+                                val current = old.agenda.entries.firstOrNull { it.id == edit.id }
+                                    ?: return@onSave old
+                                check(current.stamp == edit.stamp)
+                                old.copy(agenda = old.agenda.merge(Agenda(listOf(current.markDeleted()))))
+                            }
+                            onClose()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Delete", fontSize = 13.sp, color = Color(0xFFFFB4A8), fontWeight = FontWeight.Medium)
+                }
+                if (edit.seriesId.isNotEmpty()) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(PhoenixPalette.PillShape)
+                            .background(Color(0x12FFFFFF))
+                            .border(1.dp, PhoenixPalette.Line, PhoenixPalette.PillShape)
+                            .clickable {
+                                onSave(null) { old ->
+                                    old.copy(agenda = old.agenda.cancelSeriesFrom(edit.seriesId, edit.date))
+                                }
+                                onClose()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Cancel this & future", fontSize = 12.5.sp, color = PhoenixPalette.TextSecondary)
+                    }
+                }
+            }
         }
     }
 }

@@ -32,7 +32,7 @@ pub const COURSES: [Course; 8] = [
 ];
 pub fn record(rows: &[Entry], i: usize) -> Option<&Entry> {
     rows.iter()
-        .find(|e| e.kind == "academic" && e.subject == COURSES[i].0)
+        .find(|e| !e.deleted && e.kind == "academic" && e.subject == COURSES[i].0)
 }
 pub fn fields(row: Option<&Entry>) -> [String; 6] {
     let mut parts = row.map(|e| e.title.as_str()).unwrap_or("").split('|');

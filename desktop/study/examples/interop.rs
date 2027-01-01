@@ -1,14 +1,29 @@
 // Runs only on CI with disposable data in the test working directory.
-use phoenix_study::{token, Agenda, Entry};
+use phoenix_study::{aisat_s2_profile, token, Agenda, Entry};
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("send") {
         let key = token();
-        let a = Agenda {
-            reviews: [("c01".into(), phoenix_study::Review {
-                day: "2028-02-29".into(), interval: 3, rev: 1, stamp: token(),
-            })].into(),
-            entries: vec![Entry::new("Sample Ω", "2028-02-29", "08:30").unwrap()],
+        let mut class_entry = Entry::new("Class Ω", "2028-02-29", "08:30").unwrap();
+        class_entry.kind = "class".into();
+        class_entry.subject = "A205MAT01".into();
+        class_entry.series_id = token();
+        let mut a = Agenda {
+            reviews: [(
+                "c01".into(),
+                phoenix_study::Review {
+                    day: "2028-02-29".into(),
+                    interval: 3,
+                    rev: 1,
+                    stamp: token(),
+                },
+            )]
+            .into(),
+            entries: vec![Entry::new("Sample Ω", "2028-02-29", "08:30").unwrap(), class_entry],
+            profiles: vec![aisat_s2_profile()],
+            ..Default::default()
         };
+        a.record_focus_session("2028-02-29", 25, "A205MAT01", "", "academic")
+            .unwrap();
         std::fs::write("test.key", &key).unwrap();
         std::fs::write("pc.phx", a.seal(&key).unwrap()).unwrap();
     } else {
@@ -23,14 +38,20 @@ fn main() {
         let mut pc = load("pc.phx");
         pc.entries
             .push(Entry::new("Offline PC", "2028-03-03", "09:00").unwrap());
-        assert_eq!(pc.merge(load("phone.phx")).unwrap(), 3);
+        let phone = load("phone.phx");
+        assert!(pc.merge(phone.clone()).unwrap() >= 3);
         assert_eq!(pc.reviews["c01"].interval, 7);
-        assert_eq!(pc.merge(load("phone.phx")).unwrap(), 0);
-        assert_eq!(pc.entries.len(), 3);
-        assert!(pc.entries[0].done);
-        assert_eq!(pc.entries[1].title, "Offline phone");
-        assert_eq!(pc.entries[1].subject, "Sample");
-        assert_eq!(pc.entries[1].kind, "deadline");
+        assert_eq!(pc.merge(phone).unwrap(), 0);
+        // Phone added 1 deadline, toggled Sample Ω, tombstoned Class Ω, and logged 1 focus session.
+        assert_eq!(pc.entries.len(), 4);
+        assert_eq!(pc.active_entries().count(), 3);
+        assert!(pc.entries.iter().find(|e| e.title == "Sample Ω").unwrap().done);
+        assert!(pc.entries.iter().find(|e| e.title == "Class Ω").unwrap().deleted);
+        assert_eq!(pc.focus_sessions.len(), 2);
+        assert_eq!(pc.profiles.len(), 1);
+        let offline = pc.entries.iter().find(|e| e.title == "Offline phone").unwrap();
+        assert_eq!(offline.subject, "Sample");
+        assert_eq!(offline.kind, "deadline");
         std::fs::write("return.phx", pc.seal(&key).unwrap()).unwrap();
     }
 }

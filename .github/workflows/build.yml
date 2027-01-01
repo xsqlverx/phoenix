@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  pull_request:
+    branches: [main]
 permissions:
   contents: read
 concurrency:
@@ -12,7 +14,7 @@ concurrency:
 
 jobs:
   android:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -31,9 +33,11 @@ jobs:
           cargo test --manifest-path desktop/study/Cargo.toml
           cargo build --example interop --manifest-path desktop/study/Cargo.toml
           echo "PHOENIX_INTEROP=$GITHUB_WORKSPACE/desktop/study/target/debug/examples/interop" >> "$GITHUB_ENV"
+          echo "PHOENIX_GOLDEN=$GITHUB_WORKSPACE/shared/golden-phase1.json" >> "$GITHUB_ENV"
       - run: bash gradlew :app:testDebugUnitTest :app:assembleRelease --console=plain
         working-directory: android
       - name: Sign release and verify permanent certificate
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:
           STORE: ${{ secrets.PHOENIX_STORE }}
           PASS: ${{ secrets.PHOENIX_PASS }}
@@ -49,23 +53,25 @@ jobs:
           "$signer" verify --print-certs app-release.apk | tee "$RUNNER_TEMP/cert"
           grep -Fx 'Signer #1 certificate SHA-256 digest: b14d6b7f9d48593f00eec5ca644fb3b7f2815d11898f925831d22824cd1fc296' "$RUNNER_TEMP/cert"
       - name: Verify signed launcher APK
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         run: |
           apk=android/app/build/outputs/apk/release/app-release.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='17' versionName='0.6.4'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='dev.kenaz.phoenix.stable' versionCode='18' versionName='0.7.0'" "$RUNNER_TEMP/badging.txt"
           grep -F "launchable-activity: name='dev.kenaz.phoenix.MainActivity'" "$RUNNER_TEMP/badging.txt"
           if grep -q application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         with:
           name: Phoenix-Android
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
   native:
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -141,7 +147,7 @@ jobs:
           cp "$exe" "Phoenix-$ver.exe"
           sha256sum "Phoenix-$ver.apk" "Phoenix-$ver.exe" > SHA256SUMS
           cat SHA256SUMS
-          notes="Phoenix $ver brings Daily review to Android and Windows. Try three questions offline without a timetable. Add confirmed class topics on Android to put your own material first. Update both devices to sync review history. Windows also gets larger text and more compact panels."
+          notes="Phoenix $ver delivers Phase 1 (One Unbreakable Brain): synced tombstone deletions, recurring class series cancellation, synced CRDT focus sessions for unified streaks/grids/momentum, PDF v3 filename preservation across devices, key-bound Tailscale peer pairing, dynamic academic profile schema (with AISAT CSE S2 preset), and shared Rust-Kotlin golden fixture tests."
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "Phoenix-$ver.apk" "Phoenix-$ver.exe" SHA256SUMS --clobber
           else

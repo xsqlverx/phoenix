@@ -46,15 +46,51 @@ impl Study {
     }
 
     pub fn record_focus(&mut self, date: &str, mins: u32) {
-        if !self.focus_days.iter().any(|d| d == date) {
-            self.focus_days.push(date.to_string());
-            if self.focus_days.len() > 120 {
-                let extra = self.focus_days.len() - 120;
-                self.focus_days.drain(0..extra);
+        self.record_focus_with_context(date, mins, "", "", "academic");
+    }
+
+    pub fn record_focus_with_context(
+        &mut self,
+        date: &str,
+        mins: u32,
+        subject: &str,
+        entry_id: &str,
+        area: &str,
+    ) {
+        let clamped = mins.clamp(1, 720) as u16;
+        if self
+            .agenda
+            .record_focus_session(date, clamped, subject, entry_id, area)
+            .is_err()
+        {
+            // Fallback to local log only if date validation fails.
+            if !self.focus_days.iter().any(|d| d == date) {
+                self.focus_days.push(date.to_string());
+                if self.focus_days.len() > 120 {
+                    let extra = self.focus_days.len() - 120;
+                    self.focus_days.drain(0..extra);
+                }
             }
+            let slot = self.focus_minutes_log.entry(date.to_string()).or_insert(0);
+            *slot = slot.saturating_add(mins.max(1));
         }
-        let slot = self.focus_minutes_log.entry(date.to_string()).or_insert(0);
-        *slot = slot.saturating_add(mins.max(1));
+    }
+
+    pub fn focus_maps(
+        &self,
+    ) -> (
+        std::collections::BTreeMap<String, u32>,
+        std::collections::BTreeMap<String, u32>,
+    ) {
+        let mut legacy_days = std::collections::BTreeMap::new();
+        for d in &self.focus_days {
+            legacy_days.insert(d.clone(), 1);
+        }
+        let mut legacy_mins = self.focus_minutes_log.clone();
+        for d in &self.focus_days {
+            legacy_mins.entry(d.clone()).or_insert(25);
+        }
+        phoenix_study::merged_focus_maps(&legacy_days, &legacy_mins, &self.agenda.focus_sessions)
     }
 }
 
@@ -179,28 +215,44 @@ fn has_daily_backups(backups: &Path) -> bool {
 
 impl Study {
     pub fn remove_local(&mut self, original: &phoenix_study::Entry) -> DataResult<()> {
-        let index = self
+        let mut tomb = self
             .agenda
             .entries
             .iter()
-            .position(|e| e == original && e.kind != "academic")
+            .find(|e| e == &original && !e.deleted && e.kind != "academic")
+            .cloned()
             .ok_or("Changed elsewhere. Reopen this session.")?;
-        self.removed_on_pc
-            .insert(self.agenda.entries.remove(index).id);
+        tomb.mark_deleted();
+        self.removed_on_pc.remove(&tomb.id);
+        self.agenda.merge(Agenda {
+            entries: vec![tomb],
+            ..Default::default()
+        })?;
         Ok(())
     }
 
+    pub fn cancel_series_from(&mut self, series_id: &str, from_date: &str) -> DataResult<usize> {
+        self.agenda.cancel_series_from(series_id, from_date)
+    }
+
     pub fn merge_phone(&mut self, mut incoming: Agenda) -> DataResult<usize> {
-        incoming
-            .entries
-            .retain(|e| !self.removed_on_pc.contains(&e.id));
+        // Legacy upgrade support: turn pre-0.7.0 local PC removals into real tombstones
+        // when the matching entry arrives from a phone that didn't have the tombstone yet.
+        for e in &mut incoming.entries {
+            if self.removed_on_pc.contains(&e.id) && !e.deleted {
+                e.mark_deleted();
+                self.removed_on_pc.remove(&e.id);
+            }
+        }
         self.agenda.merge(incoming)
     }
 
     pub fn restore_backup(&mut self, incoming: Agenda) -> DataResult<usize> {
         let changes = self.agenda.merge(incoming)?;
         for e in &self.agenda.entries {
-            self.removed_on_pc.remove(&e.id);
+            if !e.deleted {
+                self.removed_on_pc.remove(&e.id);
+            }
         }
         Ok(changes)
     }
@@ -300,8 +352,10 @@ mod tests {
         assert!(s.focus_minutes_log.is_empty());
         s.record_focus("2026-12-26", 25);
         s.record_focus("2026-12-26", 15);
-        assert_eq!(s.focus_days, vec!["2026-12-26".to_string()]);
-        assert_eq!(s.focus_minutes_log.get("2026-12-26"), Some(&40));
+        assert_eq!(s.agenda.focus_sessions.len(), 2);
+        let (days, mins) = s.focus_maps();
+        assert_eq!(days.get("2026-12-26"), Some(&2));
+        assert_eq!(mins.get("2026-12-26"), Some(&40));
     }
 
     #[test]

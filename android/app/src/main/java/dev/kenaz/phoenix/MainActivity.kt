@@ -300,9 +300,12 @@ internal fun Phoenix(
                         dndOnLockIn = data.dndOnLockIn,
                         onComplete = { completed, spentMin ->
                             commit("Block locked in · grid updated") { old ->
-                                var next = old.recordFocus(today, spentMin)
+                                val subj = completed?.subject.orEmpty()
+                                val entryId = completed?.id.orEmpty()
+                                val area = if (subj.isNotEmpty()) "academic" else ""
+                                var next = old.recordFocus(today, spentMin, subj, entryId, area)
                                 if (completed != null) {
-                                    val curr = next.agenda.entries.firstOrNull { it.id == completed.id }
+                                    val curr = next.agenda.entries.firstOrNull { it.id == completed.id && !it.deleted }
                                     if (curr != null && !curr.done) {
                                         next = next.copy(agenda = next.agenda.merge(Agenda(listOf(curr.toggle()))))
                                     }

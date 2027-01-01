@@ -100,7 +100,7 @@ internal object Link {
                     if (newHost != null) schedule(ctx,true)
                     status.value = try {
                         if(pdfVersion>=2){
-                            sendPending(ctx,host,code)
+                            sendPending(ctx,host,code,pdfVersion)
                             "Synced"
                         }else{
                             legacyPush(ctx,host,code)

@@ -50,15 +50,26 @@ internal data class Study(
     val pinOnLockIn: Boolean = false,
     val dndOnLockIn: Boolean = false
 ) {
-    fun recordFocus(day: LocalDate, minutes: Int): Study {
-        val cutoff = day.minusDays(60).toString()
-        val key = day.toString()
-        val nextDays = focusDays.filterKeys { it >= cutoff }.toMutableMap()
-        val nextMinutes = focusMinutes.filterKeys { it >= cutoff }.toMutableMap()
-        nextDays[key] = (nextDays[key] ?: 0) + 1
-        nextMinutes[key] = (nextMinutes[key] ?: 0) + minutes.coerceIn(1, 720)
-        return copy(focusDays = nextDays, focusMinutes = nextMinutes)
+    fun recordFocus(
+        day: LocalDate,
+        minutes: Int,
+        subject: String = "",
+        entryId: String = "",
+        area: String = "academic"
+    ): Study {
+        return copy(
+            agenda = agenda.recordFocusSession(
+                date = day.toString(),
+                minutes = minutes.coerceIn(1, 720),
+                subject = subject,
+                entryId = entryId,
+                area = area
+            )
+        )
     }
+
+    fun focusStats(): Pair<Map<String, Int>, Map<String, Int>> =
+        mergedFocusStats(focusDays, focusMinutes, agenda.focusSessions)
 }
 
 internal class StudyStore(context: Context) {

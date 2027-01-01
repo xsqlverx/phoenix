@@ -28,7 +28,7 @@ internal fun foundations(lines: Sequence<String>) = lines.filter { it.isNotBlank
 internal fun Agenda.round(today: LocalDate, starters: List<Prompt>): Round {
     val day = today.toString()
     val completed = reviews.values.count { it.day == day }
-    val topics = entries.filter { it.kind == "confirmed" && it.date <= day }
+    val topics = entries.filter { !it.deleted && it.kind == "confirmed" && it.date <= day }
         .sortedWith(compareByDescending<Entry> { it.date }.thenBy { it.id })
         .map { Prompt(it.id, it.subject, it.title,
             "Check your notes. Can you explain the main idea and give an example without looking?") }
